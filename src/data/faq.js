@@ -1,0 +1,32 @@
+export const FAQ_ENTRIES = [
+  {
+    question: "Comment fonctionne Smart Capital ?",
+    answer:
+      "Vous accomplissez des micro-tâches (réactions, abonnements, partages, vérification de fiches produits) proposées par les annonceurs. Chaque tâche terminée crédite votre capital, que vous pouvez retirer.",
+  },
+  {
+    question: "Combien de tâches puis-je faire par jour ?",
+    answer:
+      "Chaque compte, Gratuit ou VIP, dispose de 3 tâches quotidiennes par jour. Le niveau VIP donne accès à des tâches mieux rémunérées. Le quota se réinitialise chaque matin.",
+  },
+  {
+    question: "Que se passe-t-il les jours fériés ?",
+    answer:
+      "Les jours fériés, aucune nouvelle tâche n'est proposée : le programme marque une pause et reprend le jour ouvré suivant.",
+  },
+  {
+    question: "Comment fonctionne l'abonnement VIP ?",
+    answer:
+      "Le VIP est valable 25 jours. En cas d'amélioration (par exemple V1 vers V2), la moitié du montant du niveau précédent est remboursée sur votre capital.",
+  },
+  {
+    question: "Quel est le bonus d'affiliation ?",
+    answer:
+      "Vous touchez 10 % des gains des personnes qui s'inscrivent avec votre code. Une prime promotionnelle est versée pendant la première semaine pour les filleuls actifs.",
+  },
+  {
+    question: "Comment recharger ou retirer mon capital ?",
+    answer:
+      "Depuis le portefeuille, vous pouvez recharger par Mobile Money et demander un retrait à partir de 10 000 Ar. Dans cette démonstration, les opérations sont simulées.",
+  },
+]
