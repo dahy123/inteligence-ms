@@ -1,8 +1,10 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useApp, WITHDRAW_MIN } from '../contexts/AppContext'
 import { formatAriary, formatDate } from '../lib/format'
 import Icon from '../components/Icon'
 import ProofUpload from '../components/ProofUpload'
+import OperatorLogo from '../components/OperatorLogo'
 
 const RECHARGE_AMOUNTS = [5000, 10000, 50000, 100000]
 const WITHDRAW_AMOUNTS = [10000, 25000, 50000]
@@ -12,23 +14,20 @@ const OPERATORS = [
   {
     id: 'mvola',
     name: 'MVola',
-    network: 'Telma',
+    displayName: 'YAS / MVola',
     number: '034 12 345 67',
-    tone: 'text-yellow-300',
   },
   {
     id: 'orange',
     name: 'Orange Money',
-    network: 'Orange',
+    displayName: 'Orange Money',
     number: '032 12 345 67',
-    tone: 'text-orange-300',
   },
   {
     id: 'airtel',
     name: 'Airtel Money',
-    network: 'Airtel',
+    displayName: 'Airtel Money',
     number: '033 12 345 67',
-    tone: 'text-red-300',
   },
 ]
 
@@ -44,17 +43,24 @@ const TYPE_ICONS = {
 
 export default function Wallet() {
   const { wallet, transactions, recharge, withdraw, showToast } = useApp()
-  const [tab, setTab] = useState('recharge')
+  const [searchParams] = useSearchParams()
+  const [tab, setTab] = useState(() => searchParams.get('tab') === 'retrait' ? 'retrait' : 'recharge')
   const [rechargeValue, setRechargeValue] = useState('')
   const [withdrawValue, setWithdrawValue] = useState('')
   const [operatorId, setOperatorId] = useState('')
   const [proofUrl, setProofUrl] = useState('')
+  const [proofFile, setProofFile] = useState(null)
+  const [withdrawOperatorId, setWithdrawOperatorId] = useState('')
+  const [withdrawPhone, setWithdrawPhone] = useState('')
+  const [withdrawPassword, setWithdrawPassword] = useState('')
 
   const operator = OPERATORS.find((item) => item.id === operatorId)
+  const withdrawOperator = OPERATORS.find((item) => item.id === withdrawOperatorId)
 
   function clearProof() {
     if (proofUrl) URL.revokeObjectURL(proofUrl)
     setProofUrl('')
+    setProofFile(null)
   }
 
   function copyOperatorNumber() {
@@ -65,7 +71,7 @@ export default function Wallet() {
       .catch(() => showToast('Impossible de copier le numéro.', 'error'))
   }
 
-  function handleRecharge(event) {
+  async function handleRecharge(event) {
     event.preventDefault()
     if (!operator) {
       showToast('Choisissez un opérateur Mobile Money.', 'error')
@@ -80,27 +86,38 @@ export default function Wallet() {
       showToast('Ajoutez la capture du transfert.', 'error')
       return
     }
-    const result = recharge(amount, operator.name)
+    const result = await recharge(amount, operator.name, proofFile)
     if (!result.ok) {
       showToast(result.error, 'error')
       return
     }
-    showToast(`Recharge ${operator.name} de ${formatAriary(amount)} envoyée.`)
+    showToast(`Demande de recharge ${operator.name} enregistrée, en attente de vérification.`)
     setRechargeValue('')
     setOperatorId('')
     clearProof()
   }
 
-  function handleWithdraw(event) {
+  async function handleWithdraw(event) {
     event.preventDefault()
     const amount = Number(withdrawValue)
-    const result = withdraw(amount)
+    if (!withdrawOperator) {
+      showToast('Choisissez un opérateur Mobile Money.', 'error')
+      return
+    }
+    const result = await withdraw(
+      amount,
+      withdrawOperator.name,
+      withdrawPhone,
+      withdrawPassword,
+    )
     if (!result.ok) {
       showToast(result.error, 'error')
       return
     }
-    showToast(`Retrait de ${formatAriary(amount)} enregistré (démo).`)
+    showToast(`Demande de retrait enregistrée pour vérification.`)
     setWithdrawValue('')
+    setWithdrawPhone('')
+    setWithdrawPassword('')
   }
 
   return (
@@ -156,14 +173,16 @@ export default function Wallet() {
                 key={item.id}
                 type="button"
                 onClick={() => setOperatorId(item.id)}
-                className={`rounded-xl border px-2 py-2.5 text-center transition ${
+                aria-label={item.displayName}
+                title={item.displayName}
+                aria-pressed={operatorId === item.id}
+                className={`flex h-14 items-center justify-center rounded-xl border px-2 py-2.5 text-center transition ${
                   operatorId === item.id
                     ? 'border-gold bg-gold/10'
                     : 'border-line bg-ink-800/40 hover:border-gold/40'
                 }`}
               >
-                <span className={`block text-xs font-bold ${item.tone}`}>{item.name}</span>
-                <span className="block text-[10px] text-slate-500">{item.network}</span>
+                <OperatorLogo id={item.id} />
               </button>
             ))}
           </div>
@@ -173,7 +192,13 @@ export default function Wallet() {
           <div className="rounded-xl border border-gold/30 bg-gold/5 p-3">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <p className="text-[11px] text-slate-400">Numéro {operator.name}</p>
+                <p className="flex items-center gap-2 text-[11px] text-slate-400">
+                  <OperatorLogo id={operator.id} size={24} />
+                  <span>
+                    <span className="block text-slate-500">Paiement avec</span>
+                    <span className="block font-semibold text-slate-200">{operator.displayName}</span>
+                  </span>
+                </p>
                 <p className="text-base font-bold tracking-wide text-gold">{operator.number}</p>
               </div>
               <button
@@ -186,8 +211,8 @@ export default function Wallet() {
               </button>
             </div>
             <p className="mt-2 text-[11px] text-slate-500">
-              Numéro de démonstration. Envoyez le montant par {operator.name}, puis joignez la
-              capture du transfert.
+              Numéro de démonstration. Envoyez le montant par {operator.displayName}, puis joignez
+              la capture du transfert.
             </p>
           </div>
         )}
@@ -219,6 +244,7 @@ export default function Wallet() {
         <ProofUpload
           value={proofUrl}
           onChange={setProofUrl}
+          onFileChange={setProofFile}
           onError={(message) => showToast(message, 'error')}
           label="Preuve de recharge"
         />
@@ -232,6 +258,38 @@ export default function Wallet() {
 
       {tab === 'retrait' && (
       <form onSubmit={handleWithdraw} className="card space-y-3">
+        <div>
+          <p className="mb-2 text-xs text-slate-400">Opérateur de retrait</p>
+          <div className="grid grid-cols-3 gap-2">
+            {OPERATORS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setWithdrawOperatorId(item.id)}
+                aria-label={item.displayName}
+                title={item.displayName}
+                aria-pressed={withdrawOperatorId === item.id}
+                className={`rounded-xl border px-2 py-2 text-center text-xs font-semibold ${
+                  withdrawOperatorId === item.id
+                    ? 'border-gold bg-gold/10'
+                    : 'border-line bg-ink-800/40'
+                }`}
+              >
+                <span className="flex justify-center">
+                  <OperatorLogo id={item.id} />
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <input
+          type="tel"
+          className="field"
+          placeholder="Numéro Mobile Money du retrait"
+          value={withdrawPhone}
+          onChange={(event) => setWithdrawPhone(event.target.value)}
+          required
+        />
         <input
           type="number"
           min={WITHDRAW_MIN}
@@ -256,8 +314,25 @@ export default function Wallet() {
           ))}
         </div>
 
+        <div>
+          <label htmlFor="withdrawPassword" className="mb-1 block text-xs text-slate-400">
+            Mot de passe du compte
+          </label>
+          <input
+            id="withdrawPassword"
+            type="password"
+            autoComplete="current-password"
+            className="field"
+            placeholder="Confirmez votre mot de passe"
+            value={withdrawPassword}
+            onChange={(event) => setWithdrawPassword(event.target.value)}
+            required
+          />
+        </div>
+
         <p className="text-[11px] text-slate-500">
-          Traitement sous 24 h ouvrées après vérification des tâches.
+          Le retrait est traité sous 48 h. Si vous ne recevez pas le paiement après ce délai,
+          contactez l’administrateur.
         </p>
 
         <button type="submit" className="btn-ghost w-full">
@@ -285,7 +360,13 @@ export default function Wallet() {
                   <Icon name={TYPE_ICONS[entry.type] || 'wallet'} size={16} />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm text-slate-200">{entry.label}</p>
+                  <p className="truncate text-sm text-slate-200">
+                    {entry.type === 'tache'
+                      ? 'Cadeau quotidien'
+                      : entry.type === 'bonus'
+                        ? 'Cadeau bonus'
+                        : entry.label}
+                  </p>
                   <p className="text-[11px] text-slate-500">
                     {formatDate(entry.date)} · {entry.status}
                   </p>

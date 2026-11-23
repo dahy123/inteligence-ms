@@ -4,6 +4,7 @@ import Icon from './Icon'
 export default function ProofUpload({
   value,
   onChange,
+  onFileChange,
   onError,
   label = 'Preuve',
   emptyText = 'Ajouter la capture',
@@ -19,11 +20,13 @@ export default function ProofUpload({
       return
     }
     if (value) URL.revokeObjectURL(value)
+    onFileChange?.(file)
     onChange(URL.createObjectURL(file))
   }
 
   function remove() {
     if (value) URL.revokeObjectURL(value)
+    onFileChange?.(null)
     onChange('')
     if (inputRef.current) inputRef.current.value = ''
   }

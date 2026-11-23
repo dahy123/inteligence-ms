@@ -1,101 +1,37 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
-import { SEED_CAMPAIGNS } from '../data/campaigns'
 import { TASKS } from '../data/tasks'
-import { UPGRADE_REFUND_RATE, VIP_DURATION_DAYS, VIP_LEVELS } from '../data/vipLevels'
-import { getBonusReward } from '../lib/bonus'
+import { VIP_LEVELS } from '../data/vipLevels'
 
-const STORAGE_KEY = 'smart-capital-state'
 export const WITHDRAW_MIN = 10000
 
 const AppContext = createContext(null)
 
-function todayKey() {
-  return new Date().toLocaleDateString('fr-FR')
-}
-
-function makeId() {
-  return `${Date.now()}-${Math.random().toString(16).slice(2)}`
-}
-
-function buildInitialState() {
-  // Démonstration : les comptes sont stockés en clair dans le navigateur.
-  // À remplacer par une vraie authentification côté serveur.
-  return {
-    users: [
-      {
-        name: 'Rina Démo',
-        email: 'demo@smartcapital.mg',
-        phone: '034 12 345 67',
-        password: 'demo123',
-        mode: 'worker',
-        vipLevel: 0,
-        vipExpiresAt: null,
-        socials: {},
-        joinedAt: '2026-11-01',
-      },
-    ],
-    sessionEmail: null,
-    wallet: { balance: 50000, totalEarned: 0, totalWithdrawn: 0 },
-    transactions: [],
-    claimedToday: [],
-    claimDate: todayKey(),
-    campaigns: SEED_CAMPAIGNS.map((campaign) => ({ ...campaign })),
-    bonusClaims: [],
-  }
-}
-
-function loadState() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return buildInitialState()
-    const saved = JSON.parse(raw)
-    const state = { ...buildInitialState(), ...saved }
-    if (state.claimDate !== todayKey()) {
-      state.claimedToday = []
-      state.claimDate = todayKey()
-    }
-    // Ajoute les campagnes d'exemple aux états enregistrés avant leur création.
-    const missingSeeds = SEED_CAMPAIGNS.filter(
-      (seed) => !state.campaigns.some((campaign) => campaign.id === seed.id),
-    )
-    if (missingSeeds.length > 0) {
-      state.campaigns = [...state.campaigns, ...missingSeeds]
-    }
-    return state
-  } catch {
-    return buildInitialState()
-  }
-}
-
-function buildReferralCode(user) {
-  if (!user) return ''
-  const base = user.email
-    .split('@')[0]
-    .replace(/[^a-z0-9]/gi, '')
-    .slice(0, 5)
-    .toUpperCase()
-  return `SC-${base}`
-}
-
 export function AppProvider({ children }) {
-  const [state, setState] = useState(loadState)
+  const [state, setState] = useState(null)
+  const [authLoading, setAuthLoading] = useState(true)
   const [toast, setToast] = useState(null)
   const toastTimer = useRef(null)
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
-  }, [state])
-
-  useEffect(() => {
+    fetch('/api/auth/me', { credentials: 'include' })
+      .then(async (response) => (response.ok ? response.json() : null))
+      .then((nextState) => setState(nextState))
+      .catch(() => setState(null))
+      .finally(() => setAuthLoading(false))
     return () => clearTimeout(toastTimer.current)
   }, [])
 
-  const user = state.users.find((item) => item.email === state.sessionEmail) || null
-  const vip = VIP_LEVELS.find((level) => level.level === (user?.vipLevel || 0))
+  const user = state?.user || null
+  const vip = state?.vip || VIP_LEVELS[0]
+  const wallet = state?.wallet || { balance: 0, totalEarned: 0, totalWithdrawn: 0 }
+  const transactions = state?.transactions || []
+  const campaigns = state?.campaigns || []
+  const bonusClaims = (state?.bonusClaims || []).map(String)
+  const claimedToday = state?.claimedToday || []
   const tasksPerDay = vip.tasksPerDay
-  const remainingToday = Math.max(0, tasksPerDay - state.claimedToday.length)
+  const remainingToday = Math.max(0, tasksPerDay - claimedToday.length)
   const availableTasks = TASKS.filter((task) => task.minLevel <= (user?.vipLevel || 0))
-  const referralCode = buildReferralCode(user)
+  const referralCode = user?.referralCode || ''
 
   function showToast(message, tone = 'success') {
     clearTimeout(toastTimer.current)
@@ -103,303 +39,170 @@ export function AppProvider({ children }) {
     toastTimer.current = setTimeout(() => setToast(null), 2600)
   }
 
-  function updateUser(patch) {
-    setState((prev) => ({
-      ...prev,
-      users: prev.users.map((item) =>
-        item.email === prev.sessionEmail ? { ...item, ...patch } : item,
-      ),
-    }))
-  }
-
-  function register({ name, email, phone, password }) {
-    const cleanEmail = email.trim().toLowerCase()
-    if (state.users.some((item) => item.email === cleanEmail)) {
-      return { ok: false, error: 'Un compte existe déjà avec cet e-mail.' }
-    }
-    const newUser = {
-      name: name.trim(),
-      email: cleanEmail,
-      phone: phone.trim(),
-      password,
-      mode: 'worker',
-      vipLevel: 0,
-      vipExpiresAt: null,
-      socials: {},
-      joinedAt: new Date().toISOString(),
-    }
-    setState((prev) => ({
-      ...prev,
-      users: [...prev.users, newUser],
-      sessionEmail: cleanEmail,
-      wallet: { balance: 0, totalEarned: 0, totalWithdrawn: 0 },
-      transactions: [],
-      claimedToday: [],
-      claimDate: todayKey(),
-      campaigns: [],
-    }))
-    return { ok: true }
-  }
-
-  function login(email, password) {
-    const cleanEmail = email.trim().toLowerCase()
-    const found = state.users.find(
-      (item) => item.email === cleanEmail && item.password === password,
-    )
-    if (!found) {
-      return { ok: false, error: 'E-mail ou mot de passe incorrect.' }
-    }
-    setState((prev) => ({ ...prev, sessionEmail: cleanEmail }))
-    return { ok: true }
-  }
-
-  function logout() {
-    setState((prev) => ({ ...prev, sessionEmail: null }))
-  }
-
-  function setMode(mode) {
-    updateUser({ mode })
-  }
-
-  function recharge(amount, operatorName = 'Mobile Money') {
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return { ok: false, error: 'Saisissez un montant valide.' }
-    }
-    setState((prev) => ({
-      ...prev,
-      wallet: { ...prev.wallet, balance: prev.wallet.balance + amount },
-      transactions: [
-        {
-          id: makeId(),
-          type: 'recharge',
-          label: `Recharge ${operatorName}`,
-          amount,
-          status: 'Validé',
-          date: new Date().toISOString(),
-        },
-        ...prev.transactions,
-      ],
-    }))
-    return { ok: true }
-  }
-
-  function withdraw(amount) {
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return { ok: false, error: 'Saisissez un montant valide.' }
-    }
-    if (amount < WITHDRAW_MIN) {
-      return { ok: false, error: 'Le retrait minimum est de 10 000 Ar.' }
-    }
-    if (amount > state.wallet.balance) {
-      return { ok: false, error: 'Montant supérieur à votre capital disponible.' }
-    }
-    setState((prev) => ({
-      ...prev,
-      wallet: {
-        ...prev.wallet,
-        balance: prev.wallet.balance - amount,
-        totalWithdrawn: prev.wallet.totalWithdrawn + amount,
+  async function apiRequest(path, options = {}) {
+    const response = await fetch(path, {
+      credentials: 'include',
+      ...options,
+      headers: {
+        ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+        ...options.headers,
       },
-      transactions: [
-        {
-          id: makeId(),
-          type: 'retrait',
-          label: 'Demande de retrait',
-          amount: -amount,
-          status: 'En attente',
-          date: new Date().toISOString(),
-        },
-        ...prev.transactions,
-      ],
-    }))
-    return { ok: true }
+    })
+    const data = response.status === 204 ? null : await response.json().catch(() => null)
+    if (!response.ok) throw new Error(data?.error || 'Une erreur est survenue.')
+    return data
   }
 
-  function claimTask(task) {
-    if (remainingToday === 0) {
-      return { ok: false, error: "Quota de tâches atteint pour aujourd'hui." }
+  async function register({ name, email, phone, password, referralCode: referredBy }) {
+    try {
+      const nextState = await apiRequest('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ name, email, phone, password, referralCode: referredBy }),
+      })
+      setState(nextState)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: error.message }
     }
-    if (state.claimedToday.includes(task.id)) {
-      return { ok: false, error: 'Cette tâche a déjà été effectuée.' }
-    }
-    setState((prev) => ({
-      ...prev,
-      claimedToday: [...prev.claimedToday, task.id],
-      wallet: {
-        ...prev.wallet,
-        balance: prev.wallet.balance + task.reward,
-        totalEarned: prev.wallet.totalEarned + task.reward,
-      },
-      transactions: [
-        {
-          id: makeId(),
-          type: 'tache',
-          label: task.action,
-          amount: task.reward,
-          status: 'Validé',
-          date: new Date().toISOString(),
-        },
-        ...prev.transactions,
-      ],
-    }))
-    return { ok: true }
   }
 
-  function buyVip(targetLevel) {
-    const currentLevel = user?.vipLevel || 0
-    if (targetLevel <= currentLevel) {
-      return { ok: false, error: 'Vous avez déjà ce niveau ou un niveau supérieur.' }
+  async function login(email, password) {
+    try {
+      const nextState = await apiRequest('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      })
+      setState(nextState)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: error.message }
     }
-    const target = VIP_LEVELS.find((level) => level.level === targetLevel)
-    const current = VIP_LEVELS.find((level) => level.level === currentLevel)
-    if (!target) {
-      return { ok: false, error: 'Niveau VIP inconnu.' }
-    }
-    const refund = currentLevel > 0 ? Math.round(current.price * UPGRADE_REFUND_RATE) : 0
-    const cost = target.price - refund
-    if (cost > state.wallet.balance) {
-      return { ok: false, error: 'Solde insuffisant : rechargez votre capital.' }
-    }
-
-    const now = new Date()
-    const expires = new Date(now)
-    expires.setDate(expires.getDate() + VIP_DURATION_DAYS)
-
-    const purchaseEntry = {
-      id: makeId(),
-      type: 'vip',
-      label: `Achat ${target.name}`,
-      amount: -target.price,
-      status: 'Validé',
-      date: now.toISOString(),
-    }
-    const refundEntry =
-      refund > 0
-        ? {
-            id: makeId(),
-            type: 'vip',
-            label: `Remboursement 50 % ${current.name}`,
-            amount: refund,
-            status: 'Validé',
-            date: now.toISOString(),
-          }
-        : null
-
-    setState((prev) => ({
-      ...prev,
-      users: prev.users.map((item) =>
-        item.email === prev.sessionEmail
-          ? { ...item, vipLevel: targetLevel, vipExpiresAt: expires.toISOString() }
-          : item,
-      ),
-      wallet: { ...prev.wallet, balance: prev.wallet.balance - cost },
-      transactions: [
-        purchaseEntry,
-        ...(refundEntry ? [refundEntry] : []),
-        ...prev.transactions,
-      ],
-    }))
-    return { ok: true, cost, refund }
   }
 
-  function createCampaign(campaign) {
-    if (campaign.budget > state.wallet.balance) {
-      return { ok: false, error: 'Solde insuffisant : rechargez votre capital.' }
-    }
-    setState((prev) => ({
-      ...prev,
-      wallet: { ...prev.wallet, balance: prev.wallet.balance - campaign.budget },
-      campaigns: [
-        {
-          ...campaign,
-          id: makeId(),
-          status: 'En cours',
-          progress: 0,
-          createdAt: new Date().toISOString(),
-          createdBy: user?.email || '',
-        },
-        ...prev.campaigns,
-      ],
-      transactions: [
-        {
-          id: makeId(),
-          type: 'campagne',
-          label: `Campagne ${campaign.quantity} réactions`,
-          amount: -campaign.budget,
-          status: 'Validé',
-          date: new Date().toISOString(),
-        },
-        ...prev.transactions,
-      ],
-    }))
-    return { ok: true }
+  async function logout() {
+    await apiRequest('/api/auth/logout', { method: 'POST' })
+    setState(null)
   }
 
-  function completeBonusTask(campaign) {
-    if (!campaign) {
-      return { ok: false, error: 'Campagne introuvable.' }
-    }
-    if (state.bonusClaims.includes(campaign.id)) {
-      return { ok: false, error: 'Vous avez déjà réalisé cette tâche.' }
-    }
-    if (campaign.progress >= campaign.quantity) {
-      return { ok: false, error: 'Cette campagne est terminée.' }
-    }
-
-    const reward = getBonusReward(campaign)
-    setState((prev) => ({
-      ...prev,
-      bonusClaims: [...prev.bonusClaims, campaign.id],
-      wallet: {
-        ...prev.wallet,
-        balance: prev.wallet.balance + reward,
-        totalEarned: prev.wallet.totalEarned + reward,
-      },
-      campaigns: prev.campaigns.map((item) =>
-        item.id === campaign.id
-          ? {
-              ...item,
-              progress: Math.min(item.quantity, item.progress + 1),
-              status: item.progress + 1 >= item.quantity ? 'Terminée' : 'En cours',
-            }
-          : item,
-      ),
-      transactions: [
-        {
-          id: makeId(),
-          type: 'bonus',
-          label: `Tâche bonus ${campaign.network}`,
-          amount: reward,
-          status: 'Validé',
-          date: new Date().toISOString(),
-        },
-        ...prev.transactions,
-      ],
-    }))
-    return { ok: true, reward }
+  async function setMode(mode) {
+    const nextState = await apiRequest('/api/profile/mode', {
+      method: 'PATCH',
+      body: JSON.stringify({ mode }),
+    })
+    setState(nextState)
   }
 
-  function linkSocial(network, handle) {
-    if (!user) return
-    updateUser({ socials: { ...user.socials, [network]: handle } })
+  async function recharge(amount, operatorName, proofFile) {
+    try {
+      const body = new FormData()
+      body.append('amount', String(amount))
+      body.append('operatorName', operatorName)
+      if (proofFile) body.append('proof', proofFile)
+      const nextState = await apiRequest('/api/wallet/recharge', {
+        method: 'POST',
+        body,
+      })
+      setState(nextState)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: error.message }
+    }
   }
 
-  function unlinkSocial(network) {
-    if (!user) return
-    const nextSocials = { ...user.socials }
-    delete nextSocials[network]
-    updateUser({ socials: nextSocials })
+  async function withdraw(amount, operatorName, phone, password) {
+    try {
+      const nextState = await apiRequest('/api/wallet/withdraw', {
+        method: 'POST',
+        body: JSON.stringify({ amount, operatorName, phone, password }),
+      })
+      setState(nextState)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: error.message }
+    }
+  }
+
+  async function claimTask(task) {
+    try {
+      const nextState = await apiRequest('/api/tasks/daily/claim', {
+        method: 'POST',
+        body: JSON.stringify({ taskId: task.id }),
+      })
+      setState(nextState)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: error.message }
+    }
+  }
+
+  async function buyVip(targetLevel) {
+    try {
+      const nextState = await apiRequest('/api/vip/purchase', {
+        method: 'POST',
+        body: JSON.stringify({ level: targetLevel }),
+      })
+      setState(nextState)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: error.message }
+    }
+  }
+
+  async function createCampaign(campaign) {
+    try {
+      const nextState = await apiRequest('/api/campaigns', {
+        method: 'POST',
+        body: JSON.stringify(campaign),
+      })
+      setState(nextState)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: error.message }
+    }
+  }
+
+  async function completeBonusTask(campaign, proofFile) {
+    try {
+      const formData = new FormData()
+      if (proofFile) formData.append('proof', proofFile)
+      const nextState = await apiRequest(`/api/campaigns/${campaign.id}/claim`, {
+        method: 'POST',
+        body: formData,
+      })
+      setState(nextState)
+      const reward = Math.max(10, Math.round((campaign.budget / campaign.quantity) * 0.6))
+      return { ok: true, reward }
+    } catch (error) {
+      return { ok: false, error: error.message }
+    }
+  }
+
+  async function linkSocial(network, handle) {
+    const nextState = await apiRequest(`/api/profile/socials/${network}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ handle }),
+    })
+    setState(nextState)
+  }
+
+  async function unlinkSocial(network) {
+    const nextState = await apiRequest(`/api/profile/socials/${network}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ handle: '' }),
+    })
+    setState(nextState)
   }
 
   const value = {
     state,
+    authLoading,
     user,
     vip,
-    wallet: state.wallet,
-    transactions: state.transactions,
-    campaigns: state.campaigns,
-    bonusClaims: state.bonusClaims,
-    claimedToday: state.claimedToday,
+    wallet,
+    transactions,
+    campaigns,
+    bonusClaims,
+    claimedToday,
     tasksPerDay,
     remainingToday,
     availableTasks,
@@ -441,8 +244,6 @@ export function AppProvider({ children }) {
 
 export function useApp() {
   const context = useContext(AppContext)
-  if (!context) {
-    throw new Error('useApp doit être utilisé dans AppProvider.')
-  }
+  if (!context) throw new Error('useApp doit être utilisé dans AppProvider.')
   return context
 }

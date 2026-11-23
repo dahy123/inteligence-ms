@@ -5,7 +5,8 @@ import NetworkBadge from '../components/NetworkBadge'
 import Icon from '../components/Icon'
 
 export default function Campaigns() {
-  const { campaigns } = useApp()
+  const { user, campaigns } = useApp()
+  const myCampaigns = campaigns.filter((campaign) => campaign.createdBy === user?.email)
 
   return (
     <div className="space-y-6 animate-rise">
@@ -20,7 +21,7 @@ export default function Campaigns() {
         </Link>
       </section>
 
-      {campaigns.length === 0 ? (
+      {myCampaigns.length === 0 ? (
         <div className="card flex flex-col items-center gap-3 py-8 text-center">
           <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-ink-800 text-gold">
             <Icon name="megaphone" size={22} />
@@ -32,7 +33,7 @@ export default function Campaigns() {
         </div>
       ) : (
         <div className="space-y-3">
-          {campaigns.map((campaign) => {
+          {myCampaigns.map((campaign) => {
             const percent = Math.min(
               100,
               Math.round((campaign.progress / campaign.quantity) * 100),

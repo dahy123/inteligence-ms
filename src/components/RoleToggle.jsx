@@ -17,7 +17,7 @@ export default function RoleToggle() {
   }
 
   return (
-    <div className="grid grid-cols-2 gap-1 rounded-2xl border border-line bg-ink-900/80 p-1">
+    <div className="grid grid-cols-2 gap-0.5 rounded-lg border border-line bg-ink-900/80 p-0.5">
       {MODES.map((mode) => {
         const active = user.mode === mode.value
         return (
@@ -25,13 +25,13 @@ export default function RoleToggle() {
             key={mode.value}
             type="button"
             onClick={() => changeMode(mode.value)}
-            className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+            className={`flex items-center justify-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-semibold transition ${
               active
                 ? 'bg-gold text-ink-950 shadow-lg shadow-gold/20'
                 : 'text-slate-300 hover:text-gold'
             }`}
           >
-            <Icon name={mode.icon} size={16} />
+            <Icon name={mode.icon} size={13} />
             {mode.label}
           </button>
         )

@@ -5,18 +5,20 @@ import Login from './pages/Login'
 import Register from './pages/Register'
 import Dashboard from './pages/Dashboard'
 import Tasks from './pages/Tasks'
-import BonusTasks from './pages/BonusTasks'
 import Vip from './pages/Vip'
 import Wallet from './pages/Wallet'
-import Affiliation from './pages/Affiliation'
-import Faq from './pages/Faq'
-import Socials from './pages/Socials'
 import Profile from './pages/Profile'
-import NewTask from './pages/NewTask'
-import Campaigns from './pages/Campaigns'
+import Affiliation from './pages/Affiliation'
 
 function Protected({ children }) {
-  const { user } = useApp()
+  const { user, authLoading } = useApp()
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-sm text-slate-400">
+        Chargement…
+      </div>
+    )
+  }
   if (!user) {
     return <Navigate to="/connexion" replace />
   }
@@ -38,15 +40,10 @@ export default function App() {
         <Route path="/" element={<Navigate to="/tableau-de-bord" replace />} />
         <Route path="/tableau-de-bord" element={<Dashboard />} />
         <Route path="/taches" element={<Tasks />} />
-        <Route path="/taches-bonus" element={<BonusTasks />} />
         <Route path="/vip" element={<Vip />} />
         <Route path="/portefeuille" element={<Wallet />} />
-        <Route path="/affiliation" element={<Affiliation />} />
-        <Route path="/faq" element={<Faq />} />
-        <Route path="/comptes-sociaux" element={<Socials />} />
         <Route path="/profil" element={<Profile />} />
-        <Route path="/annonceur/nouvelle-tache" element={<NewTask />} />
-        <Route path="/annonceur/campagnes" element={<Campaigns />} />
+        <Route path="/affiliation" element={<Affiliation />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

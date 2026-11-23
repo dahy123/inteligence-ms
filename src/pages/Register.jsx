@@ -1,28 +1,30 @@
 import { useState } from 'react'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useApp } from '../contexts/AppContext'
 import Icon from '../components/Icon'
 
 export default function Register() {
   const { user, register } = useApp()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [referralCode, setReferralCode] = useState(() => searchParams.get('parrain') || '')
   const [error, setError] = useState('')
 
   if (user) {
     return <Navigate to="/tableau-de-bord" replace />
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
     if (password.length < 6) {
       setError('Le mot de passe doit contenir au moins 6 caractères.')
       return
     }
-    const result = register({ name, phone, email, password })
+    const result = await register({ name, phone, email, password, referralCode })
     if (!result.ok) {
       setError(result.error)
       return
@@ -99,6 +101,19 @@ export default function Register() {
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             required
+          />
+        </div>
+
+        <div>
+          <label htmlFor="referralCode" className="mb-1 block text-xs font-medium text-slate-400">
+            Code d’invitation (facultatif)
+          </label>
+          <input
+            id="referralCode"
+            className="field"
+            placeholder="Code reçu d’un membre"
+            value={referralCode}
+            onChange={(event) => setReferralCode(event.target.value)}
           />
         </div>
 

@@ -14,9 +14,9 @@ export default function Login() {
     return <Navigate to="/tableau-de-bord" replace />
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
-    const result = login(email, password)
+    const result = await login(email, password)
     if (!result.ok) {
       setError(result.error)
       return
@@ -24,11 +24,11 @@ export default function Login() {
     navigate('/tableau-de-bord')
   }
 
-  function useDemoAccount() {
+  async function useDemoAccount() {
     setEmail('demo@smartcapital.mg')
     setPassword('demo123')
     setError('')
-    const result = login('demo@smartcapital.mg', 'demo123')
+    const result = await login('demo@smartcapital.mg', 'demo123')
     if (result.ok) {
       navigate('/tableau-de-bord')
     }

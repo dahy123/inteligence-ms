@@ -18,6 +18,7 @@ export default function BonusTasks() {
   const { user, campaigns, bonusClaims, transactions, completeBonusTask, showToast } = useApp()
   const [selected, setSelected] = useState(null)
   const [proofUrl, setProofUrl] = useState('')
+  const [proofFile, setProofFile] = useState(null)
 
   const orderedCampaigns = [...campaigns].sort(
     (a, b) => campaignRank(a, bonusClaims) - campaignRank(b, bonusClaims),
@@ -38,21 +39,23 @@ export default function BonusTasks() {
     if (bonusClaims.includes(campaign.id)) return
     if (isOwnCampaign(campaign)) return
     setProofUrl('')
+    setProofFile(null)
     setSelected(campaign)
   }
 
   function closeModal() {
     if (proofUrl) URL.revokeObjectURL(proofUrl)
     setProofUrl('')
+    setProofFile(null)
     setSelected(null)
   }
 
-  function submitProof() {
+  async function submitProof() {
     if (!proofUrl) {
       showToast('Ajoutez la capture de la tâche.', 'error')
       return
     }
-    const result = completeBonusTask(selected)
+    const result = await completeBonusTask(selected, proofFile)
     if (!result.ok) {
       showToast(result.error, 'error')
       return
@@ -60,6 +63,7 @@ export default function BonusTasks() {
     showToast(`Preuve envoyée : +${formatAriary(result.reward)} crédités.`)
     if (proofUrl) URL.revokeObjectURL(proofUrl)
     setProofUrl('')
+    setProofFile(null)
     setSelected(null)
   }
 
@@ -259,6 +263,7 @@ export default function BonusTasks() {
             <ProofUpload
               value={proofUrl}
               onChange={setProofUrl}
+              onFileChange={setProofFile}
               onError={(message) => showToast(message, 'error')}
               label="Capture de la preuve"
               emptyText="Téléverser ma capture"

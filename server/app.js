@@ -1,0 +1,797 @@
+import 'dotenv/config'
+import express from 'express'
+import cors from 'cors'
+import cookieParser from 'cookie-parser'
+import jwt from 'jsonwebtoken'
+import bcrypt from 'bcryptjs'
+import multer from 'multer'
+import path from 'node:path'
+import fs from 'node:fs'
+import crypto from 'node:crypto'
+import { db } from './db.js'
+import { TASKS } from './tasks.js'
+import {
+  MAX_AVAILABLE_VIP_LEVEL,
+  UPGRADE_REFUND_RATE,
+  VIP_DURATION_DAYS,
+  VIP_LEVELS,
+} from './config.js'
+
+const app = express()
+const port = Number(process.env.PORT || 3001)
+const jwtSecret = process.env.JWT_SECRET || 'change-this-secret-before-production'
+const uploadsDirectory = path.join(process.cwd(), 'data', 'uploads')
+fs.mkdirSync(uploadsDirectory, { recursive: true })
+
+app.use(cors({ origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173', credentials: true }))
+app.use(express.json({ limit: '1mb' }))
+app.use(cookieParser())
+
+const upload = multer({
+  dest: uploadsDirectory,
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_request, file, callback) => {
+    const allowed = file.mimetype.startsWith('image/')
+    callback(allowed ? null : new Error('La preuve doit être une image.'), allowed)
+  },
+})
+
+function todayKey() {
+  return new Date().toLocaleDateString('fr-FR')
+}
+
+function makeReferralCode(userId, email) {
+  const base = email.split('@')[0].replace(/[^a-z0-9]/gi, '').slice(0, 5).toUpperCase()
+  return `SC-${base}-${userId}`
+}
+
+function signUser(userId) {
+  return jwt.sign({ sub: userId }, jwtSecret, { expiresIn: '7d' })
+}
+
+function auth(request, response, next) {
+  const token = request.cookies?.smart_capital_token
+  if (!token) return response.status(401).json({ error: 'Authentification requise.' })
+  try {
+    request.userId = Number(jwt.verify(token, jwtSecret).sub)
+    next()
+  } catch {
+    response.status(401).json({ error: 'Session invalide ou expirée.' })
+  }
+}
+
+function cookieOptions() {
+  return {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  }
+}
+
+function getUser(userId) {
+  return db.prepare(`
+    SELECT id, name, email, phone, mode, vip_level AS vipLevel,
+           vip_expires_at AS vipExpiresAt, socials, referral_code AS referralCode,
+           joined_at AS joinedAt
+    FROM users WHERE id = ?
+  `).get(userId)
+}
+
+function getWallet(userId) {
+  return db.prepare(`
+    SELECT balance, total_earned AS totalEarned, total_withdrawn AS totalWithdrawn
+    FROM wallets WHERE user_id = ?
+  `).get(userId)
+}
+
+function getTransactions(userId) {
+  return db.prepare(`
+    SELECT id, type, label, amount, status, date
+    FROM transactions WHERE user_id = ? ORDER BY id DESC
+  `).all(userId)
+}
+
+function getCampaigns() {
+  return db.prepare(`
+    SELECT c.id, c.network, c.action, c.url, c.quantity, c.budget,
+           c.status, c.progress, c.created_at AS createdAt, u.email AS createdBy
+    FROM campaigns c JOIN users u ON u.id = c.user_id
+    ORDER BY c.id DESC
+  `).all()
+}
+
+function getDailyClaims(userId) {
+  return db.prepare(`
+    SELECT task_id AS id FROM daily_claims
+    WHERE user_id = ? AND claim_date = ?
+  `).all(userId, todayKey()).map((row) => row.id)
+}
+
+function getBonusClaims(userId) {
+  return db.prepare(`
+    SELECT campaign_id AS id FROM campaign_claims WHERE user_id = ?
+  `).all(userId).map((row) => String(row.id))
+}
+
+function getSocialVerifications(userId) {
+  return db.prepare(`
+    SELECT provider, provider_account_id AS providerAccountId, display_name AS displayName,
+           profile_url AS profileUrl, verified_at AS verifiedAt,
+           status, verification_code AS verificationCode
+    FROM social_verifications WHERE user_id = ?
+  `).all(userId)
+}
+
+function currentVip(user) {
+  if (user.vipLevel > 0 && user.vipExpiresAt && new Date(user.vipExpiresAt) <= new Date()) {
+    db.prepare(`UPDATE users SET vip_level = 0, vip_expires_at = NULL WHERE id = ?`).run(user.id)
+    user.vipLevel = 0
+  }
+  return VIP_LEVELS.find((level) => level.level === user.vipLevel) || VIP_LEVELS[0]
+}
+
+function publicState(userId) {
+  const user = getUser(userId)
+  if (!user) return null
+  user.socials = JSON.parse(user.socials || '{}')
+  user.referralCount = db.prepare(`
+    SELECT COUNT(*) AS count FROM users WHERE referred_by = ?
+  `).get(userId).count
+  const vip = currentVip(user)
+  user.vipLevel = vip.level
+  return {
+    user,
+    vip,
+    socialVerifications: getSocialVerifications(userId),
+    wallet: getWallet(userId),
+    transactions: getTransactions(userId),
+    campaigns: getCampaigns(),
+    claimedToday: getDailyClaims(userId),
+    bonusClaims: getBonusClaims(userId),
+  }
+}
+
+function addTransaction(userId, type, label, amount, status = 'Validé') {
+  db.prepare(`
+    INSERT INTO transactions (user_id, type, label, amount, status, date)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(userId, type, label, amount, status, new Date().toISOString())
+}
+
+function runTransaction(work) {
+  db.exec('BEGIN')
+  try {
+    work()
+    db.exec('COMMIT')
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
+}
+
+const demoEmail = 'demo@smartcapital.mg'
+let demo = db.prepare(`SELECT id FROM users WHERE email = ?`).get(demoEmail)
+if (!demo) {
+  const inserted = db.prepare(`
+    INSERT INTO users (name, email, phone, password_hash, mode, vip_level, vip_expires_at,
+                       socials, referral_code, joined_at)
+    VALUES (?, ?, ?, ?, 'worker', 0, NULL, '{}', '', ?)
+  `).run('Rina Démo', demoEmail, '034 12 345 67',
+    bcrypt.hashSync('demo123', 12), '2026-11-01T00:00:00.000Z')
+  demo = { id: Number(inserted.lastInsertRowid) }
+  db.prepare(`UPDATE users SET referral_code = ? WHERE id = ?`)
+    .run(makeReferralCode(demo.id, demoEmail), demo.id)
+  db.prepare(`
+    INSERT INTO wallets (user_id, balance, total_earned, total_withdrawn)
+    VALUES (?, 50000, 0, 0)
+  `).run(demo.id)
+}
+
+if (db.prepare(`SELECT COUNT(*) AS count FROM campaigns`).get().count === 0) {
+  const seeds = [
+    ['facebook', 'Réaction', 'https://www.facebook.com', 500, 25000, 132],
+    ['tiktok', 'Abonnement', 'https://www.tiktok.com', 1000, 50000, 418],
+    ['youtube', 'Commentaire', 'https://www.youtube.com', 2000, 100000, 900],
+  ]
+  const insert = db.prepare(`
+    INSERT INTO campaigns (user_id, network, action, url, quantity, budget, status, progress, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, 'En cours', ?, ?)
+  `)
+  seeds.forEach((seed, index) => {
+    insert.run(demo.id, seed[0], seed[1], seed[2], seed[3], seed[4], seed[5],
+      new Date(Date.now() - (index + 1) * 86400000).toISOString())
+  })
+}
+
+app.post('/api/auth/register', (request, response) => {
+  const { name, email, phone, password, referralCode } = request.body
+  if (!name?.trim() || !email?.trim() || !phone?.trim() || password?.length < 6) {
+    return response.status(400).json({ error: 'Informations d’inscription invalides.' })
+  }
+  const cleanEmail = email.trim().toLowerCase()
+  if (db.prepare(`SELECT id FROM users WHERE email = ?`).get(cleanEmail)) {
+    return response.status(409).json({ error: 'Un compte existe déjà avec cet e-mail.' })
+  }
+  const referrer = referralCode
+    ? db.prepare(`SELECT id FROM users WHERE referral_code = ?`).get(referralCode.trim())
+    : null
+  if (referralCode?.trim() && !referrer) {
+    return response.status(400).json({ error: 'Le code d’invitation est invalide.' })
+  }
+  const inserted = db.prepare(`
+    INSERT INTO users (name, email, phone, password_hash, mode, vip_level, vip_expires_at,
+                       socials, referral_code, referred_by, joined_at)
+    VALUES (?, ?, ?, ?, 'worker', 0, NULL, '{}', '', ?, ?)
+  `).run(name.trim(), cleanEmail, phone.trim(), bcrypt.hashSync(password, 12),
+    referrer?.id || null, new Date().toISOString())
+  const userId = Number(inserted.lastInsertRowid)
+  db.prepare(`UPDATE users SET referral_code = ? WHERE id = ?`)
+    .run(makeReferralCode(userId, cleanEmail), userId)
+  db.prepare(`
+    INSERT INTO wallets (user_id, balance, total_earned, total_withdrawn)
+    VALUES (?, 0, 0, 0)
+  `).run(userId)
+  response.cookie('smart_capital_token', signUser(userId), cookieOptions())
+  response.status(201).json(publicState(userId))
+})
+
+app.post('/api/auth/login', (request, response) => {
+  const cleanEmail = request.body.email?.trim().toLowerCase()
+  const found = db.prepare(`SELECT id, password_hash FROM users WHERE email = ?`).get(cleanEmail)
+  if (!found || !bcrypt.compareSync(request.body.password || '', found.password_hash)) {
+    return response.status(401).json({ error: 'E-mail ou mot de passe incorrect.' })
+  }
+  response.cookie('smart_capital_token', signUser(found.id), cookieOptions())
+  response.json(publicState(found.id))
+})
+
+app.post('/api/auth/logout', auth, (_request, response) => {
+  response.clearCookie('smart_capital_token')
+  response.status(204).end()
+})
+
+app.get('/api/auth/me', auth, (request, response) => {
+  const state = publicState(request.userId)
+  state ? response.json(state) : response.status(404).json({ error: 'Utilisateur introuvable.' })
+})
+
+app.patch('/api/profile/mode', auth, (request, response) => {
+  if (!['worker', 'advertiser'].includes(request.body.mode)) {
+    return response.status(400).json({ error: 'Mode invalide.' })
+  }
+  db.prepare(`UPDATE users SET mode = ? WHERE id = ?`).run(request.body.mode, request.userId)
+  response.json(publicState(request.userId))
+})
+
+app.patch('/api/profile/socials/:network', auth, (request, response) => {
+  if (!['youtube', 'facebook', 'tiktok', 'instagram'].includes(request.params.network)) {
+    return response.status(400).json({ error: 'Réseau inconnu.' })
+  }
+  const user = getUser(request.userId)
+  const socials = JSON.parse(user.socials || '{}')
+  const handle = request.body.handle?.trim()
+  if (handle) socials[request.params.network] = handle.replace(/^@/, '')
+  else {
+    delete socials[request.params.network]
+    db.prepare(`DELETE FROM social_verifications WHERE user_id = ? AND provider = ?`)
+      .run(request.userId, request.params.network)
+  }
+  db.prepare(`UPDATE users SET socials = ? WHERE id = ?`).run(JSON.stringify(socials), request.userId)
+  response.json(publicState(request.userId))
+})
+
+app.post('/api/social-verifications/start', auth, (request, response) => {
+  const provider = request.body.provider
+  const profileUrl = request.body.profileUrl?.trim()
+  if (!['youtube', 'facebook', 'instagram'].includes(provider)) {
+    return response.status(400).json({ error: 'Réseau inconnu.' })
+  }
+  if (!/^https?:\/\//i.test(profileUrl || '')) {
+    return response.status(400).json({ error: 'Ajoutez le lien complet de votre profil.' })
+  }
+
+  const existing = db.prepare(`
+    SELECT user_id FROM social_verifications
+    WHERE provider_account_id = ? AND provider = ?
+  `).get(profileUrl, provider)
+  if (existing && existing.user_id !== request.userId) {
+    return response.status(409).json({
+      error: 'Ce profil est déjà enregistré pour un autre utilisateur.',
+    })
+  }
+
+  const code = `SC-${crypto.randomBytes(4).toString('hex').toUpperCase()}`
+  db.prepare(`
+    INSERT INTO social_verifications
+      (user_id, provider, provider_account_id, display_name, profile_url, verified_at,
+       status, verification_code)
+    VALUES (?, ?, ?, '', ?, ?, 'pending', ?)
+    ON CONFLICT(user_id, provider) DO UPDATE SET
+      provider_account_id = excluded.provider_account_id,
+      profile_url = excluded.profile_url,
+      verified_at = excluded.verified_at,
+      status = 'pending',
+      verification_code = excluded.verification_code
+  `).run(request.userId, provider, profileUrl, profileUrl, new Date().toISOString(), code)
+
+  const user = getUser(request.userId)
+  const socials = JSON.parse(user.socials || '{}')
+  socials[provider] = profileUrl
+  db.prepare(`UPDATE users SET socials = ? WHERE id = ?`)
+    .run(JSON.stringify(socials), request.userId)
+  response.json(publicState(request.userId))
+})
+
+function decodeHtmlEntities(value) {
+  return value
+    .replaceAll('&amp;', '&')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('\\u0026', '&')
+    .replaceAll('\\u003c', '<')
+    .replaceAll('\\u003e', '>')
+}
+
+app.post('/api/social-verifications/check', auth, async (request, response) => {
+  const provider = request.body.provider
+  if (!['youtube', 'facebook', 'instagram'].includes(provider)) {
+    return response.status(400).json({ error: 'Réseau inconnu.' })
+  }
+
+  const verification = db.prepare(`
+    SELECT * FROM social_verifications
+    WHERE user_id = ? AND provider = ? AND status = 'pending'
+  `).get(request.userId, provider)
+  if (!verification) {
+    return response.status(404).json({ error: 'Aucune vérification en attente.' })
+  }
+
+  try {
+    const upstream = await fetch(verification.profile_url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; SmartCapitalVerification/1.0)',
+        'Accept-Language': 'fr-FR,fr;q=0.9',
+      },
+      signal: AbortSignal.timeout(15000),
+    })
+    if (!upstream.ok) {
+      return response.status(422).json({
+        error: `Impossible de lire publiquement ce profil (${upstream.status}).`,
+      })
+    }
+
+    const html = decodeHtmlEntities(await upstream.text())
+    if (!html.includes(verification.verification_code)) {
+      return response.status(422).json({
+        error: 'Le code n’est pas encore visible dans la bio publique du profil.',
+      })
+    }
+
+    db.prepare(`
+      UPDATE social_verifications
+      SET status = 'verified', verified_at = ?, display_name = ?
+      WHERE user_id = ? AND provider = ?
+    `).run(
+      new Date().toISOString(),
+      verification.profile_url,
+      request.userId,
+      provider,
+    )
+    return response.json(publicState(request.userId))
+  } catch (error) {
+    if (error.name === 'TimeoutError') {
+      return response.status(504).json({ error: 'Le profil n’a pas répondu à temps.' })
+    }
+    return response.status(422).json({
+      error: 'Le profil ne peut pas être vérifié automatiquement.',
+    })
+  }
+})
+
+function saveSocialVerification(userId, network, account) {
+  const existing = db.prepare(`
+    SELECT user_id FROM social_verifications
+    WHERE provider_account_id = ? AND provider = ?
+  `).get(account.id, network)
+  if (existing && existing.user_id !== userId) {
+    const error = new Error('Ce compte social est déjà lié à un autre utilisateur.')
+    error.code = 'SOCIAL_ALREADY_LINKED'
+    throw error
+  }
+
+  db.prepare(`
+    INSERT INTO social_verifications
+      (user_id, provider, provider_account_id, display_name, profile_url, verified_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(user_id, provider) DO UPDATE SET
+      provider_account_id = excluded.provider_account_id,
+      display_name = excluded.display_name,
+      profile_url = excluded.profile_url,
+      verified_at = excluded.verified_at
+  `).run(
+    userId,
+    network,
+    account.id,
+    account.name || account.username || '',
+    account.profileUrl || '',
+    new Date().toISOString(),
+  )
+
+  const user = getUser(userId)
+  const socials = JSON.parse(user.socials || '{}')
+  socials[network] = account.profileUrl || account.username || account.id
+  db.prepare(`UPDATE users SET socials = ? WHERE id = ?`)
+    .run(JSON.stringify(socials), userId)
+}
+
+app.get('/api/oauth/:provider/start', auth, (request, response) => {
+  const provider = request.params.provider
+  const state = crypto.randomBytes(24).toString('hex')
+  const baseUrl = process.env.BASE_URL || `http://localhost:${port}`
+
+  response.cookie(`oauth_state_${provider}`, state, {
+    ...cookieOptions(),
+    maxAge: 10 * 60 * 1000,
+  })
+
+  let authorizationUrl
+  if (provider === 'youtube') {
+    if (!process.env.GOOGLE_CLIENT_ID) {
+      return response.status(503).json({
+        error: 'OAuth Google n’est pas configuré. Ajoutez GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET.',
+      })
+    }
+    const params = new URLSearchParams({
+      client_id: process.env.GOOGLE_CLIENT_ID,
+      redirect_uri: `${baseUrl}/api/oauth/youtube/callback`,
+      response_type: 'code',
+      scope: 'openid email profile https://www.googleapis.com/auth/youtube.readonly',
+      access_type: 'offline',
+      prompt: 'consent',
+      state,
+    })
+    authorizationUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params}`
+  } else if (provider === 'facebook' || provider === 'instagram') {
+    if (!process.env.META_APP_ID) {
+      return response.status(503).json({
+        error: 'OAuth Meta n’est pas configuré. Ajoutez META_APP_ID et META_APP_SECRET.',
+      })
+    }
+    const scopes = provider === 'instagram'
+      ? 'instagram_basic,pages_show_list'
+      : 'public_profile,email'
+    const params = new URLSearchParams({
+      client_id: process.env.META_APP_ID,
+      redirect_uri: `${baseUrl}/api/oauth/${provider}/callback`,
+      response_type: 'code',
+      scope: scopes,
+      state,
+    })
+    authorizationUrl = `https://www.facebook.com/v21.0/dialog/oauth?${params}`
+  } else {
+    return response.status(400).json({ error: 'Fournisseur OAuth inconnu.' })
+  }
+
+  response.json({ authorizationUrl })
+})
+
+app.get('/api/oauth/youtube/callback', auth, async (request, response, next) => {
+  try {
+    const state = request.cookies.oauth_state_youtube
+    if (!request.query.state || request.query.state !== state) {
+      return response.status(400).send('Échec de la vérification OAuth : état invalide.')
+    }
+    if (!request.query.code) {
+      return response.status(400).send(request.query.error_description || 'Autorisation annulée.')
+    }
+
+    const baseUrl = process.env.BASE_URL || `http://localhost:${port}`
+    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code: String(request.query.code),
+        client_id: process.env.GOOGLE_CLIENT_ID,
+        client_secret: process.env.GOOGLE_CLIENT_SECRET,
+        redirect_uri: `${baseUrl}/api/oauth/youtube/callback`,
+        grant_type: 'authorization_code',
+      }),
+    })
+    const token = await tokenResponse.json()
+    if (!token.access_token) throw new Error('Connexion YouTube refusée par Google.')
+
+    const channelResponse = await fetch(
+      'https://www.googleapis.com/youtube/v3/channels?mine=true&part=snippet',
+      { headers: { Authorization: `Bearer ${token.access_token}` } },
+    )
+    const channelData = await channelResponse.json()
+    const channel = channelData.items?.[0]
+    if (!channel) throw new Error('Aucune chaîne YouTube n’est associée à ce compte Google.')
+
+    saveSocialVerification(request.userId, 'youtube', {
+      id: channel.id,
+      name: channel.snippet.title,
+      username: channel.snippet.customUrl || channel.snippet.title,
+      profileUrl: `https://www.youtube.com/channel/${channel.id}`,
+    })
+    response.clearCookie(`oauth_state_youtube`)
+    const clientUrl = process.env.CLIENT_ORIGIN || 'http://localhost:5173'
+    response.redirect(`${clientUrl}/comptes-sociaux?verified=youtube`)
+  } catch (error) {
+    next(error)
+  }
+})
+
+async function metaCallback(request, response, next, provider) {
+  try {
+    const state = request.cookies[`oauth_state_${provider}`]
+    if (!request.query.state || request.query.state !== state) {
+      return response.status(400).send('Échec de la vérification OAuth : état invalide.')
+    }
+    if (!request.query.code) {
+      return response.status(400).send(request.query.error_description || 'Autorisation annulée.')
+    }
+
+    const baseUrl = process.env.BASE_URL || `http://localhost:${port}`
+    const redirectUri = `${baseUrl}/api/oauth/${provider}/callback`
+    const tokenResponse = await fetch(`https://graph.facebook.com/v21.0/oauth/access_token?${new URLSearchParams({
+      client_id: process.env.META_APP_ID,
+      client_secret: process.env.META_APP_SECRET,
+      redirect_uri: redirectUri,
+      code: String(request.query.code),
+    })}`)
+    const token = await tokenResponse.json()
+    if (!token.access_token) throw new Error('Connexion Meta refusée.')
+
+    let account
+    if (provider === 'facebook') {
+      const profileResponse = await fetch(
+        `https://graph.facebook.com/v21.0/me?fields=id,name&access_token=${token.access_token}`,
+      )
+      const profile = await profileResponse.json()
+      if (!profile.id) throw new Error('Impossible de lire le profil Facebook.')
+      account = {
+        id: profile.id,
+        name: profile.name,
+        username: profile.name,
+        profileUrl: `https://www.facebook.com/${profile.id}`,
+      }
+    } else {
+      const pagesResponse = await fetch(
+        `https://graph.facebook.com/v21.0/me/accounts?fields=instagram_business_account{id,name,username}&access_token=${token.access_token}`,
+      )
+      const pages = await pagesResponse.json()
+      const instagram = pages.data?.map((page) => page.instagram_business_account).find(Boolean)
+      if (!instagram) {
+        throw new Error('Aucun compte Instagram professionnel lié à vos Pages Facebook.')
+      }
+      account = {
+        id: instagram.id,
+        name: instagram.name || instagram.username,
+        username: instagram.username,
+        profileUrl: `https://www.instagram.com/${instagram.username}`,
+      }
+    }
+
+    saveSocialVerification(request.userId, provider, account)
+    response.clearCookie(`oauth_state_${provider}`)
+    const clientUrl = process.env.CLIENT_ORIGIN || 'http://localhost:5173'
+    response.redirect(`${clientUrl}/comptes-sociaux?verified=${provider}`)
+  } catch (error) {
+    next(error)
+  }
+}
+
+app.get('/api/oauth/facebook/callback', auth, (request, response, next) =>
+  metaCallback(request, response, next, 'facebook'),
+)
+
+app.get('/api/oauth/instagram/callback', auth, (request, response, next) =>
+  metaCallback(request, response, next, 'instagram'),
+)
+
+app.post('/api/wallet/recharge', auth, upload.single('proof'), (request, response) => {
+  const amount = Number(request.body.amount)
+  const operatorName = request.body.operatorName
+  if (!['MVola', 'Orange Money', 'Airtel Money'].includes(operatorName)) {
+    if (request.file) fs.unlinkSync(request.file.path)
+    return response.status(400).json({ error: 'Opérateur Mobile Money inconnu.' })
+  }
+  if (!Number.isSafeInteger(amount) || amount <= 0 || !request.file) {
+    if (request.file) fs.unlinkSync(request.file.path)
+    if (!request.file) {
+      return response.status(400).json({ error: 'Ajoutez la preuve du transfert.' })
+    }
+    return response.status(400).json({ error: 'Saisissez un montant valide.' })
+  }
+  const member = getUser(request.userId)
+  runTransaction(() => {
+    db.prepare(`
+      INSERT INTO payment_requests
+        (user_id, direction, operator, phone, amount, proof_path, status, created_at)
+      VALUES (?, 'recharge', ?, ?, ?, ?, 'En attente', ?)
+    `).run(
+      request.userId,
+      operatorName,
+      member.phone,
+      amount,
+      request.file.path,
+      new Date().toISOString(),
+    )
+    addTransaction(request.userId, 'recharge', `Recharge ${operatorName}`, amount, 'En attente')
+  })
+  response.json(publicState(request.userId))
+})
+
+app.post('/api/wallet/withdraw', auth, (request, response) => {
+  const amount = Number(request.body.amount)
+  const operatorName = request.body.operatorName
+  const phone = String(request.body.phone || '').trim()
+  const password = String(request.body.password || '')
+  const account = db.prepare(`SELECT password_hash FROM users WHERE id = ?`).get(request.userId)
+  if (!account || !bcrypt.compareSync(password, account.password_hash)) {
+    return response.status(401).json({ error: 'Le mot de passe est incorrect.' })
+  }
+  const wallet = getWallet(request.userId)
+  if (!['MVola', 'Orange Money', 'Airtel Money'].includes(operatorName) || phone.length < 8) {
+    return response.status(400).json({ error: 'Choisissez un opérateur et saisissez un numéro valide.' })
+  }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return response.status(400).json({ error: 'Saisissez un montant valide.' })
+  }
+  if (amount < 10000) return response.status(400).json({ error: 'Le retrait minimum est de 10 000 Ar.' })
+  if (amount > wallet.balance) return response.status(400).json({ error: 'Montant supérieur à votre capital disponible.' })
+  runTransaction(() => {
+    db.prepare(`UPDATE wallets SET balance = balance - ? WHERE user_id = ?`)
+      .run(amount, request.userId)
+    db.prepare(`
+      INSERT INTO payment_requests
+        (user_id, direction, operator, phone, amount, status, created_at)
+      VALUES (?, 'retrait', ?, ?, ?, 'En attente', ?)
+    `).run(request.userId, operatorName, phone, amount, new Date().toISOString())
+    addTransaction(request.userId, 'retrait', `Retrait ${operatorName} · ${phone}`, -amount, 'En attente')
+  })
+  response.json(publicState(request.userId))
+})
+
+app.post('/api/tasks/daily/claim', auth, (request, response) => {
+  const task = TASKS.find((item) => item.id === request.body.taskId)
+  if (!task) return response.status(404).json({ error: 'Tâche introuvable.' })
+  const state = publicState(request.userId)
+  if (task.minLevel > state.user.vipLevel) {
+    return response.status(403).json({ error: 'Votre niveau VIP ne donne pas accès à cette tâche.' })
+  }
+  if (state.claimedToday.length >= state.vip.tasksPerDay) {
+    return response.status(409).json({ error: "Quota de tâches atteint pour aujourd'hui." })
+  }
+  if (state.claimedToday.includes(task.id)) {
+    return response.status(409).json({ error: 'Cette tâche a déjà été effectuée.' })
+  }
+  try {
+    runTransaction(() => {
+    db.prepare(`
+      INSERT INTO daily_claims (user_id, claim_date, task_id, created_at)
+      VALUES (?, ?, ?, ?)
+    `).run(request.userId, todayKey(), task.id, new Date().toISOString())
+    db.prepare(`UPDATE wallets SET balance = balance + ?, total_earned = total_earned + ? WHERE user_id = ?`)
+      .run(task.reward, task.reward, request.userId)
+    addTransaction(request.userId, 'tache', 'Cadeau quotidien', task.reward, 'Validé')
+    })
+  } catch (error) {
+    if (String(error).includes('UNIQUE')) {
+      return response.status(409).json({ error: 'Cette tâche a déjà été effectuée.' })
+    }
+    throw error
+  }
+  response.json(publicState(request.userId))
+})
+
+app.post('/api/vip/purchase', auth, (request, response) => {
+  const targetLevel = Number(request.body.level)
+  const state = publicState(request.userId)
+  const currentLevel = state.user.vipLevel
+  if (targetLevel <= currentLevel) {
+    return response.status(409).json({ error: 'Vous avez déjà ce niveau ou un niveau supérieur.' })
+  }
+  const target = VIP_LEVELS.find((level) => level.level === targetLevel)
+  if (!target) return response.status(404).json({ error: 'Niveau VIP inconnu.' })
+  if (targetLevel > MAX_AVAILABLE_VIP_LEVEL) {
+    return response.status(403).json({ error: 'Ce niveau VIP n’est pas encore disponible.' })
+  }
+  const current = VIP_LEVELS.find((level) => level.level === currentLevel)
+  const refund = currentLevel > 0 ? Math.round(current.price * UPGRADE_REFUND_RATE) : 0
+  const cost = target.price - refund
+  if (cost > state.wallet.balance) {
+    return response.status(400).json({ error: 'Solde insuffisant : rechargez votre capital.' })
+  }
+  const expires = new Date()
+  expires.setDate(expires.getDate() + VIP_DURATION_DAYS)
+  runTransaction(() => {
+    db.prepare(`UPDATE users SET vip_level = ?, vip_expires_at = ? WHERE id = ?`)
+      .run(targetLevel, expires.toISOString(), request.userId)
+    db.prepare(`UPDATE wallets SET balance = balance - ? WHERE user_id = ?`)
+      .run(cost, request.userId)
+    addTransaction(request.userId, 'vip', `Achat ${target.name}`, -target.price, 'Validé')
+    if (refund > 0) {
+      addTransaction(request.userId, 'vip', `Remboursement 50 % ${current.name}`, refund, 'Validé')
+    }
+  })
+  response.json(publicState(request.userId))
+})
+
+app.post('/api/campaigns', auth, (request, response) => {
+  const { network, action, url, quantity } = request.body
+  const count = Number(quantity)
+  if (!['youtube', 'facebook', 'tiktok', 'instagram'].includes(network)) {
+    return response.status(400).json({ error: 'Réseau inconnu.' })
+  }
+  if (!['Réaction', 'Abonnement', 'Partage', 'Commentaire'].includes(action)) {
+    return response.status(400).json({ error: 'Action inconnue.' })
+  }
+  if (!/^https?:\/\//i.test(url || '') || !Number.isFinite(count) || count < 100) {
+    return response.status(400).json({ error: 'Lien ou quantité invalide.' })
+  }
+  const budget = count * 50
+  if (budget > getWallet(request.userId).balance) {
+    return response.status(400).json({ error: 'Solde insuffisant : rechargez votre capital.' })
+  }
+  runTransaction(() => {
+    db.prepare(`UPDATE wallets SET balance = balance - ? WHERE user_id = ?`).run(budget, request.userId)
+    db.prepare(`
+      INSERT INTO campaigns (user_id, network, action, url, quantity, budget, status, progress, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'En cours', 0, ?)
+    `).run(request.userId, network, action, url.trim(), count, budget, new Date().toISOString())
+    addTransaction(request.userId, 'campagne', `Campagne ${count} réactions`, -budget, 'Validé')
+  })
+  response.status(201).json(publicState(request.userId))
+})
+
+app.post('/api/campaigns/:campaignId/claim', auth, upload.single('proof'), (request, response) => {
+  const campaignId = Number(request.params.campaignId)
+  const campaign = db.prepare(`
+    SELECT c.*, u.email AS createdBy
+    FROM campaigns c JOIN users u ON u.id = c.user_id
+    WHERE c.id = ?
+  `).get(campaignId)
+  if (!campaign) return response.status(404).json({ error: 'Campagne introuvable.' })
+  if (!request.file) return response.status(400).json({ error: 'Ajoutez la capture de la tâche.' })
+  if (campaign.user_id === request.userId) {
+    fs.unlinkSync(request.file.path)
+    return response.status(403).json({ error: 'Vous ne pouvez pas réaliser votre propre campagne.' })
+  }
+  if (campaign.progress >= campaign.quantity) {
+    fs.unlinkSync(request.file.path)
+    return response.status(409).json({ error: 'Cette campagne est terminée.' })
+  }
+  if (db.prepare(`SELECT 1 FROM campaign_claims WHERE campaign_id = ? AND user_id = ?`)
+    .get(campaignId, request.userId)) {
+    fs.unlinkSync(request.file.path)
+    return response.status(409).json({ error: 'Vous avez déjà réalisé cette tâche.' })
+  }
+  const reward = Math.max(10, Math.round((campaign.budget / campaign.quantity) * 0.6))
+  const proofUrl = `/uploads/${path.basename(request.file.path)}`
+  runTransaction(() => {
+    db.prepare(`
+      INSERT INTO campaign_claims (campaign_id, user_id, proof_url, status, created_at)
+      VALUES (?, ?, ?, 'Validé', ?)
+    `).run(campaignId, request.userId, proofUrl, new Date().toISOString())
+    db.prepare(`UPDATE wallets SET balance = balance + ?, total_earned = total_earned + ? WHERE user_id = ?`)
+      .run(reward, reward, request.userId)
+    const nextProgress = Math.min(campaign.quantity, campaign.progress + 1)
+    db.prepare(`UPDATE campaigns SET progress = ?, status = ? WHERE id = ?`)
+      .run(nextProgress, nextProgress >= campaign.quantity ? 'Terminée' : 'En cours', campaignId)
+    addTransaction(request.userId, 'bonus', `Tâche bonus ${campaign.network}`, reward, 'Validé')
+  })
+  response.json(publicState(request.userId))
+})
+
+app.use((error, _request, response, _next) => {
+  response.status(400).json({ error: error.message || 'Erreur API.' })
+})
+
+app.listen(port, () => {
+  console.log(`Smart Capital API listening on http://localhost:${port}`)
+})

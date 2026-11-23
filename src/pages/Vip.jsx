@@ -1,6 +1,11 @@
 import { useState } from 'react'
 import { useApp } from '../contexts/AppContext'
-import { UPGRADE_REFUND_RATE, VIP_DURATION_DAYS, VIP_LEVELS } from '../data/vipLevels'
+import {
+  MAX_AVAILABLE_VIP_LEVEL,
+  UPGRADE_REFUND_RATE,
+  VIP_DURATION_DAYS,
+  VIP_LEVELS,
+} from '../data/vipLevels'
 import { TASKS } from '../data/tasks'
 import { formatAriary } from '../lib/format'
 import Modal from '../components/Modal'
@@ -27,6 +32,7 @@ export default function Vip() {
   const [target, setTarget] = useState(null)
 
   const current = VIP_LEVELS.find((level) => level.level === user.vipLevel)
+  const paidLevels = VIP_LEVELS.filter((level) => level.level > 0)
   const refund = user.vipLevel > 0 ? Math.round(current.price * UPGRADE_REFUND_RATE) : 0
   const netCost = target ? target.price - refund : 0
   const insufficient = netCost > wallet.balance
@@ -36,8 +42,8 @@ export default function Vip() {
     setTarget(level)
   }
 
-  function confirmPurchase() {
-    const result = buyVip(target.level)
+  async function confirmPurchase() {
+    const result = await buyVip(target.level)
     if (!result.ok) {
       showToast(result.error, 'error')
       return
@@ -57,26 +63,30 @@ export default function Vip() {
       </section>
 
       <div className="grid gap-3 md:grid-cols-2">
-        {VIP_LEVELS.map((level, index) => {
+        {paidLevels.map((level, index) => {
           const isCurrent = level.level === user.vipLevel
           const isLower = level.level < user.vipLevel
+          const isUnavailable = level.level > MAX_AVAILABLE_VIP_LEVEL
           const maxReward = bestReward(level.level)
           // Nombre impair de cartes : la dernière prend toute la ligne sur desktop.
-          const isLastAlone = VIP_LEVELS.length % 2 === 1 && index === VIP_LEVELS.length - 1
+          const isLastAlone = paidLevels.length % 2 === 1 && index === paidLevels.length - 1
 
           return (
             <article
               key={level.level}
-              className={`flex flex-col overflow-hidden rounded-3xl border transition ${
+              className={`relative flex flex-col overflow-hidden rounded-3xl border transition ${
                 isLastAlone ? 'md:col-span-2' : ''
               } ${
-                isCurrent
+                isUnavailable
+                  ? 'border-line/60'
+                  : isCurrent
                   ? 'border-gold shadow-lg shadow-gold/15'
                   : isLower
                     ? 'border-line/60 opacity-50'
                     : 'border-line hover:border-gold/50'
               } bg-ink-900/70`}
             >
+              <div className={isUnavailable ? 'pointer-events-none select-none blur-sm' : ''}>
               {/* En-tête façon carte de membre */}
               <div className={`relative overflow-hidden bg-gradient-to-br p-4 ${CARD_THEMES[level.level]}`}>
                 <div className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full border border-white/10" />
@@ -135,10 +145,14 @@ export default function Vip() {
                 <button
                   type="button"
                   onClick={() => openTarget(level)}
-                  disabled={level.level <= user.vipLevel}
-                  className={`mt-4 w-full ${isCurrent || isLower ? 'btn-ghost' : 'btn-primary'} py-2.5`}
+                  disabled={isUnavailable || level.level <= user.vipLevel}
+                  className={`mt-4 w-full ${
+                    isUnavailable || isCurrent || isLower ? 'btn-ghost' : 'btn-primary'
+                  } py-2.5`}
                 >
-                  {isCurrent
+                  {isUnavailable
+                    ? 'Bientôt disponible'
+                    : isCurrent
                     ? 'Votre niveau'
                     : isLower
                       ? 'Niveau inférieur'
@@ -147,6 +161,15 @@ export default function Vip() {
                         : `Passer en ${level.name}`}
                 </button>
               </div>
+              </div>
+              {isUnavailable && (
+                <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+                  <span className="flex items-center gap-2 rounded-full border border-gold/30 bg-ink-950/90 px-4 py-2 text-xs font-semibold text-gold shadow-lg backdrop-blur">
+                    <Icon name="lock" size={14} />
+                    Indisponible pour le moment
+                  </span>
+                </div>
+              )}
             </article>
           )
         })}

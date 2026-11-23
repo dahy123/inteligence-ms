@@ -4,21 +4,54 @@ import { NETWORKS } from '../components/NetworkBadge'
 import NetworkBadge from '../components/NetworkBadge'
 import Icon from '../components/Icon'
 
-const SOCIAL_NETWORKS = ['youtube', 'facebook', 'tiktok', 'instagram']
+const SOCIAL_NETWORKS = ['youtube', 'facebook', 'instagram']
 
 export default function Socials() {
-  const { user, linkSocial, unlinkSocial, showToast } = useApp()
+  const { state, unlinkSocial, showToast } = useApp()
   const [drafts, setDrafts] = useState({})
+  const [loadingProvider, setLoadingProvider] = useState('')
 
-  function handleLink(network) {
-    const handle = (drafts[network] || '').trim()
-    if (!handle) {
-      showToast('Saisissez votre identifiant ou le lien du profil.', 'error')
+  async function handleManualVerification(network) {
+    const profileUrl = (drafts[network] || '').trim()
+    if (!profileUrl) {
+      showToast('Ajoutez le lien complet de votre profil.', 'error')
       return
     }
-    linkSocial(network, handle.replace(/^@/, ''))
-    setDrafts((prev) => ({ ...prev, [network]: '' }))
-    showToast(`Compte ${NETWORKS[network].label} lié.`)
+    setLoadingProvider(network)
+    try {
+      const response = await fetch('/api/social-verifications/start', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: network, profileUrl }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Demande impossible.')
+      showToast('Code créé. Ajoutez-le dans la bio de votre profil.')
+      window.location.reload()
+    } catch (error) {
+      showToast(error.message, 'error')
+      setLoadingProvider('')
+    }
+  }
+
+  async function handleCodeCheck(network) {
+    setLoadingProvider(network)
+    try {
+      const response = await fetch('/api/social-verifications/check', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: network }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Vérification impossible.')
+      showToast(`Compte ${NETWORKS[network].label} vérifié.`)
+      window.location.reload()
+    } catch (error) {
+      showToast(error.message, 'error')
+      setLoadingProvider('')
+    }
   }
 
   function handleUnlink(network) {
@@ -31,13 +64,18 @@ export default function Socials() {
       <section>
         <h1 className="text-xl font-bold text-white">Comptes sociaux</h1>
         <p className="mt-1 text-sm text-slate-400">
-          Liez vos comptes pour vérifier les tâches réalisées.
+          Vérifiez vos comptes avec un code temporaire placé dans votre bio.
         </p>
       </section>
 
       <div className="space-y-2">
         {SOCIAL_NETWORKS.map((network) => {
-          const linkedHandle = user.socials?.[network]
+          const verification = state?.socialVerifications?.find(
+            (item) => item.provider === network,
+          )
+          const pending = verification?.status === 'pending'
+          const verified = verification?.status === 'verified'
+
           return (
             <div key={network} className="rounded-2xl border border-line bg-ink-900/70 p-3">
               <div className="flex items-center gap-3">
@@ -47,32 +85,56 @@ export default function Socials() {
                     <p className="text-sm font-semibold text-slate-100">
                       {NETWORKS[network].label}
                     </p>
-                    {linkedHandle && (
+                    {verified && (
                       <span className="chip border-money/30 text-money">
                         <Icon name="check" size={11} />
-                        Lié
+                        Vérifié
                       </span>
+                    )}
+                    {pending && (
+                      <span className="chip border-gold/30 text-gold">En attente</span>
                     )}
                   </div>
                   <p className="truncate text-xs text-slate-400">
-                    {linkedHandle ? `@${linkedHandle}` : 'Aucun compte lié'}
+                    {verification?.profileUrl || 'Aucun compte vérifié'}
                   </p>
                 </div>
               </div>
 
-              {linkedHandle ? (
-                <button
-                  type="button"
-                  onClick={() => handleUnlink(network)}
-                  className="btn-ghost mt-3 w-full py-2 text-xs"
-                >
-                  Délier le compte
-                </button>
+              {verified || pending ? (
+                verified ? (
+                  <button
+                    type="button"
+                    onClick={() => handleUnlink(network)}
+                    className="btn-ghost mt-3 w-full py-2 text-xs"
+                  >
+                    Délier le compte
+                  </button>
+                ) : (
+                  <div className="mt-3 rounded-xl border border-gold/30 bg-gold/5 p-3">
+                    <p className="text-xs text-slate-400">
+                      Ajoutez ce code dans votre bio publique :
+                    </p>
+                    <p className="mt-2 select-all text-center text-base font-black tracking-widest text-gold">
+                      {verification.verificationCode}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => handleCodeCheck(network)}
+                      disabled={loadingProvider === network}
+                      className="btn-primary mt-3 w-full py-2 text-xs"
+                    >
+                      {loadingProvider === network
+                        ? 'Vérification en cours…'
+                        : 'Vérifier ma bio'}
+                    </button>
+                  </div>
+                )
               ) : (
                 <div className="mt-3 flex gap-2">
                   <input
                     className="field py-2 text-xs"
-                    placeholder="Nom d’utilisateur ou lien du profil"
+                    placeholder="Lien complet du profil"
                     value={drafts[network] || ''}
                     onChange={(event) =>
                       setDrafts((prev) => ({ ...prev, [network]: event.target.value }))
@@ -80,10 +142,11 @@ export default function Socials() {
                   />
                   <button
                     type="button"
-                    onClick={() => handleLink(network)}
-                    className="btn-primary shrink-0 px-4 py-2 text-xs"
+                    onClick={() => handleManualVerification(network)}
+                    disabled={loadingProvider === network}
+                    className="btn-primary shrink-0 px-3 py-2 text-xs"
                   >
-                    Lier
+                    {loadingProvider === network ? 'Création…' : 'Vérifier'}
                   </button>
                 </div>
               )}
@@ -93,8 +156,8 @@ export default function Socials() {
       </div>
 
       <p className="text-xs text-slate-500">
-        Vos identifiants ne sont jamais partagés avec les annonceurs. Ils servent uniquement à
-        vérifier les réactions avant retrait.
+        La vérification manuelle doit être approuvée avant toute activation des tâches
+        réservées à ce compte.
       </p>
     </div>
   )

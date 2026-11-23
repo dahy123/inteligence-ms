@@ -21,7 +21,7 @@ export default function NewTask() {
   const budget = Number(quantity || 0) * PRICE_PER_REACTION
   const insufficient = budget > wallet.balance
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
     if (Number(quantity) < 100) {
       showToast('La quantité minimum est de 100 réactions.', 'error')
@@ -31,7 +31,7 @@ export default function NewTask() {
       showToast('Le lien doit commencer par http:// ou https://.', 'error')
       return
     }
-    const result = createCampaign({
+    const result = await createCampaign({
       network,
       action,
       url: url.trim(),

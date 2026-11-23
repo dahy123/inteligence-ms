@@ -2,6 +2,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useApp } from '../contexts/AppContext'
 import { daysLeft, formatAriary, formatDate } from '../lib/format'
 import Icon from '../components/Icon'
+import OperatorLogo from '../components/OperatorLogo'
 
 function initials(name) {
   return name
@@ -57,35 +58,41 @@ export default function Profile() {
         </div>
       </section>
 
-      <section className="space-y-2">
-        <Link
-          to="/comptes-sociaux"
-          className="flex items-center gap-3 rounded-2xl border border-line bg-ink-900/70 p-3 transition hover:border-gold/40"
-        >
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-ink-800 text-gold">
-            <Icon name="link" size={18} />
-          </span>
-          <div className="flex-1">
-            <p className="text-sm font-semibold text-slate-100">Comptes sociaux</p>
-            <p className="text-xs text-slate-400">Lier ou délier vos profils</p>
-          </div>
-          <Icon name="chevron" size={16} className="text-slate-500" />
-        </Link>
+      <Link
+        to="/affiliation"
+        className="flex items-center gap-3 rounded-2xl border border-line bg-ink-900/70 p-3 transition hover:border-gold/40"
+      >
+        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-ink-800 text-gold">
+          <Icon name="users" size={18} />
+        </span>
+        <div className="flex-1">
+          <p className="text-sm font-semibold text-slate-100">Programme d’affiliation</p>
+          <p className="text-xs text-slate-400">Inviter un nouveau membre</p>
+        </div>
+        <Icon name="chevron" size={16} className="text-slate-500" />
+      </Link>
 
-        <Link
-          to="/faq"
-          className="flex items-center gap-3 rounded-2xl border border-line bg-ink-900/70 p-3 transition hover:border-gold/40"
-        >
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-ink-800 text-gold">
-            <Icon name="help" size={18} />
-          </span>
-          <div className="flex-1">
-            <p className="text-sm font-semibold text-slate-100">Aide et FAQ</p>
-            <p className="text-xs text-slate-400">Questions fréquentes</p>
+      <Link
+        to="/portefeuille"
+        className="flex items-center gap-3 rounded-2xl border border-gold/25 bg-gold/5 p-3 transition hover:border-gold/50"
+      >
+        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gold/10 text-gold">
+          <Icon name="wallet" size={18} />
+        </span>
+        <div className="flex-1">
+          <p className="text-sm font-semibold text-slate-100">Portefeuille et paiements</p>
+          <div
+            role="img"
+            aria-label="YAS / MVola, Orange Money et Airtel Money"
+            className="mt-1 flex items-center gap-1.5"
+          >
+            <OperatorLogo id="mvola" size={22} />
+            <OperatorLogo id="orange" size={22} />
+            <OperatorLogo id="airtel" size={22} />
           </div>
-          <Icon name="chevron" size={16} className="text-slate-500" />
-        </Link>
-      </section>
+        </div>
+        <Icon name="chevron" size={16} className="text-slate-500" />
+      </Link>
 
       <button type="button" onClick={handleLogout} className="btn-ghost w-full text-rose-400">
         <Icon name="logout" size={16} />
