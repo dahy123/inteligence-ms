@@ -3,6 +3,7 @@ import { useApp } from '../contexts/AppContext'
 import { NETWORKS } from '../components/NetworkBadge'
 import NetworkBadge from '../components/NetworkBadge'
 import Icon from '../components/Icon'
+import { apiUrl } from '../lib/apiUrl'
 
 const SOCIAL_NETWORKS = ['youtube', 'facebook', 'instagram']
 
@@ -19,7 +20,7 @@ export default function Socials() {
     }
     setLoadingProvider(network)
     try {
-      const response = await fetch('/api/social-verifications/start', {
+      const response = await fetch(apiUrl('/api/social-verifications/start'), {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -38,7 +39,7 @@ export default function Socials() {
   async function handleCodeCheck(network) {
     setLoadingProvider(network)
     try {
-      const response = await fetch('/api/social-verifications/check', {
+      const response = await fetch(apiUrl('/api/social-verifications/check'), {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },

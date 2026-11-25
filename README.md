@@ -1,6 +1,7 @@
 # Smart Capital
 
-Application React/Vite avec API Express et base SQLite locale.
+Application React/Vite avec API Express, SQLite pour le développement local et PostgreSQL
+Supabase pour la production.
 
 Le périmètre d’interface actuel est mobile-first : Accueil, Tâches, VIP et Profil. Les tâches
 consistent à ouvrir trois cadeaux animés par jour selon le niveau VIP. Le portefeuille et les
@@ -25,15 +26,39 @@ npm run dev
 - E-mail : demo@smartcapital.mg
 - Mot de passe : demo123
 
-## Production
+## Déploiement Supabase, Render et Vercel
 
-Définir les variables d’environnement suivantes :
+Le dépôt contient `supabase/migrations/`, `render.yaml` et `vercel.json` pour préparer les trois
+services. La base PostgreSQL et le bucket privé des justificatifs doivent être créés dans le
+même projet Supabase en exécutant le script
+[`20261124000000_initial_schema.sql`](./supabase/migrations/20261124000000_initial_schema.sql)
+depuis **Supabase → SQL Editor**.
 
-- `JWT_SECRET` : secret long et aléatoire
-- `CLIENT_ORIGIN` : origine autorisée du frontend
-- `PORT` : port de l’API
-- `NODE_ENV=production`
-- `BASE_URL` : URL publique de l’API, par exemple `https://api.smartcapital.mg`
+1. Créer le projet Supabase et exécuter la migration SQL une seule fois.
+2. Dans **Database → Connect**, copier l’URI du **Session pooler** et remplacer son mot de
+   passe par celui du projet. C’est cette URI qui sera la variable `DATABASE_URL` de Render
+   (ne pas y ajouter `?sslmode=...`). Dans **Database → Settings → SSL Configuration**,
+   télécharger le certificat CA : son contenu PEM sera la variable `DATABASE_SSL_CA`.
+3. Créer le service Render depuis le Blueprint `render.yaml`. Configurer `DATABASE_URL`,
+   `DATABASE_SSL_CA`, `CLIENT_ORIGIN` et `BASE_URL` (tous deux = domaine Vercel),
+   `SUPABASE_URL` et `SUPABASE_SERVICE_ROLE_KEY` dans les variables secrètes du service.
+   Le `JWT_SECRET` est généré par Render.
+4. Si l’URL Render n’est pas `https://smart-capital-api.onrender.com`, la corriger dans
+   `vercel.json`. Vercel relaie `/api` et `/uploads` vers Render : le cookie de session reste
+   ainsi sur le domaine du site (indispensable pour Safari/iOS). **Ne pas définir
+   `VITE_API_URL`.**
+5. Importer le dépôt dans Vercel avec `npm run build` et `dist` comme répertoire de sortie,
+   puis déployer.
+6. Reporter le domaine de production Vercel dans `CLIENT_ORIGIN` et `BASE_URL` sur Render,
+   redéployer l’API et vérifier `https://<domaine-vercel>/api/health`. Les URL de retour
+   OAuth (Google, Facebook) doivent utiliser ce même domaine Vercel.
 
-La base SQLite est créée dans `data/smart-capital.sqlite`. Les fichiers téléversés sont
-stockés dans `data/uploads`.
+Ne jamais publier ni envoyer dans le chat le mot de passe PostgreSQL ou la clé JWT
+`service_role`. Ces valeurs ne doivent être définies que dans les secrets Render ou dans un
+fichier `.env` local ignoré par Git. V5/V6 et les numéros de paiement de démonstration ne
+constituent pas des paramètres de production. Aucun compte ni historique SQLite local n’est
+copié automatiquement vers Supabase.
+
+En production, le serveur refuse de démarrer sans `DATABASE_URL`, un `JWT_SECRET` d’au moins
+32 caractères, `CLIENT_ORIGIN` et les identifiants du stockage privé Supabase. Le compte démo
+n’est créé qu’en développement.

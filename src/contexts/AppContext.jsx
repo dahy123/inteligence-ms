@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { TASKS } from '../data/tasks'
 import { VIP_LEVELS } from '../data/vipLevels'
+import { apiUrl } from '../lib/apiUrl'
 
 export const WITHDRAW_MIN = 10000
 
@@ -13,7 +14,7 @@ export function AppProvider({ children }) {
   const toastTimer = useRef(null)
 
   useEffect(() => {
-    fetch('/api/auth/me', { credentials: 'include' })
+    fetch(apiUrl('/api/auth/me'), { credentials: 'include' })
       .then(async (response) => (response.ok ? response.json() : null))
       .then((nextState) => setState(nextState))
       .catch(() => setState(null))
@@ -40,7 +41,7 @@ export function AppProvider({ children }) {
   }
 
   async function apiRequest(path, options = {}) {
-    const response = await fetch(path, {
+    const response = await fetch(apiUrl(path), {
       credentials: 'include',
       ...options,
       headers: {
