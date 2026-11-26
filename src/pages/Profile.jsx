@@ -94,6 +94,22 @@ export default function Profile() {
         <Icon name="chevron" size={16} className="text-slate-500" />
       </Link>
 
+      {user.role === 'admin' && (
+        <Link
+          to="/admin"
+          className="flex items-center gap-3 rounded-2xl border border-money/25 bg-money/5 p-3 transition hover:border-money/50"
+        >
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-money/10 text-money">
+            <Icon name="lock" size={18} />
+          </span>
+          <div className="flex-1">
+            <p className="text-sm font-semibold text-slate-100">Espace admin</p>
+            <p className="text-xs text-slate-400">Valider les recharges et les retraits</p>
+          </div>
+          <Icon name="chevron" size={16} className="text-slate-500" />
+        </Link>
+      )}
+
       <button type="button" onClick={handleLogout} className="btn-ghost w-full text-rose-400">
         <Icon name="logout" size={16} />
         Déconnexion

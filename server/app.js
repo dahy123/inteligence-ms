@@ -8,7 +8,7 @@ import multer from 'multer'
 import path from 'node:path'
 import fs from 'node:fs'
 import crypto from 'node:crypto'
-import { db } from './db.js'
+import { db, ensureSchema } from './db.js'
 import { TASKS } from './tasks.js'
 import {
   MAX_AVAILABLE_VIP_LEVEL,
@@ -107,6 +107,31 @@ async function removeProof(proofPath) {
   }
 }
 
+async function readProof(proofPath) {
+  if (!proofPath.startsWith('supabase:')) {
+    if (!fs.existsSync(proofPath)) return null
+    return { body: fs.readFileSync(proofPath), contentType: 'application/octet-stream' }
+  }
+
+  const objectPath = proofPath.slice('supabase:'.length)
+  const result = await fetch(
+    `${supabaseUrl}/storage/v1/object/${objectPath.split('/').map(encodeURIComponent).join('/')}`,
+    {
+      headers: {
+        Authorization: `Bearer ${supabaseServiceRoleKey}`,
+        apikey: supabaseServiceRoleKey,
+      },
+      signal: AbortSignal.timeout(15000),
+    },
+  )
+  if (result.status === 404 || result.status === 400) return null
+  if (!result.ok) throw new Error(`Impossible de lire la preuve Supabase (${result.status}).`)
+  return {
+    body: Buffer.from(await result.arrayBuffer()),
+    contentType: result.headers.get('content-type') || 'application/octet-stream',
+  }
+}
+
 function discardUpload(file) {
   if (file?.path && fs.existsSync(file.path)) fs.unlinkSync(file.path)
 }
@@ -142,6 +167,14 @@ function auth(request, response, next) {
   }
 }
 
+async function adminOnly(request, response, next) {
+  const account = await db.prepare(`SELECT role FROM users WHERE id = ?`).get(request.userId)
+  if (account?.role !== 'admin') {
+    return response.status(403).json({ error: 'Accès réservé aux administrateurs.' })
+  }
+  next()
+}
+
 function cookieOptions() {
   return {
     httpOnly: true,
@@ -155,7 +188,7 @@ async function getUser(userId) {
   return db.prepare(`
     SELECT id, name, email, phone, mode, vip_level AS "vipLevel",
            vip_expires_at AS "vipExpiresAt", socials, referral_code AS "referralCode",
-           joined_at AS "joinedAt"
+           joined_at AS "joinedAt", role
     FROM users WHERE id = ?
   `).get(userId)
 }
@@ -247,10 +280,11 @@ async function publicState(userId) {
 }
 
 async function addTransaction(userId, type, label, amount, status = 'Validé') {
-  await db.prepare(`
+  const result = await db.prepare(`
     INSERT INTO transactions (user_id, type, label, amount, status, date)
     VALUES (?, ?, ?, ?, ?, ?)
   `).run(userId, type, label, amount, status, new Date().toISOString())
+  return Number(result.lastInsertRowid)
 }
 
 const demoEmail = 'demo@smartcapital.mg'
@@ -276,6 +310,21 @@ async function seedDevelopmentData() {
       INSERT INTO wallets (user_id, balance, total_earned, total_withdrawn)
       VALUES (?, 50000, 0, 0)
     `).run(demo.id)
+  }
+
+  const adminEmail = 'admin@smartcapital.mg'
+  if (!await db.prepare(`SELECT id FROM users WHERE email = ?`).get(adminEmail)) {
+    const inserted = await db.prepare(`
+      INSERT INTO users (name, email, phone, password_hash, mode, vip_level, vip_expires_at,
+                         socials, referral_code, joined_at, role)
+      VALUES (?, ?, ?, ?, 'worker', 0, NULL, '{}', '', ?, 'admin')
+    `).run('Admin Démo', adminEmail, '034 00 000 00',
+      bcrypt.hashSync('admin123', 12), new Date().toISOString())
+    const adminId = Number(inserted.lastInsertRowid)
+    await db.prepare(`UPDATE users SET referral_code = ? WHERE id = ?`)
+      .run(makeReferralCode(adminId, adminEmail), adminId)
+    await db.prepare(`INSERT INTO wallets (user_id, balance, total_earned, total_withdrawn) VALUES (?, 0, 0, 0)`)
+      .run(adminId)
   }
 
   const campaignCount = await db.prepare(`SELECT COUNT(*) AS count FROM campaigns`).get()
@@ -718,10 +767,13 @@ app.post('/api/wallet/recharge', auth, upload.single('proof'), async (request, r
   const proofPath = await storeProof(request.file)
   try {
     await runTransaction(async () => {
+      const transactionId = await addTransaction(
+        request.userId, 'recharge', `Recharge ${operatorName}`, amount, 'En attente',
+      )
       await db.prepare(`
         INSERT INTO payment_requests
-          (user_id, direction, operator, phone, amount, proof_path, status, created_at)
-        VALUES (?, 'recharge', ?, ?, ?, ?, 'En attente', ?)
+          (user_id, direction, operator, phone, amount, proof_path, status, created_at, transaction_id)
+        VALUES (?, 'recharge', ?, ?, ?, ?, 'En attente', ?, ?)
       `).run(
         request.userId,
         operatorName,
@@ -729,8 +781,8 @@ app.post('/api/wallet/recharge', auth, upload.single('proof'), async (request, r
         amount,
         proofPath,
         new Date().toISOString(),
+        transactionId,
       )
-      await addTransaction(request.userId, 'recharge', `Recharge ${operatorName}`, amount, 'En attente')
     })
   } catch (error) {
     try {
@@ -756,20 +808,26 @@ app.post('/api/wallet/withdraw', auth, async (request, response) => {
   if (!['MVola', 'Orange Money', 'Airtel Money'].includes(operatorName) || phone.length < 8) {
     return response.status(400).json({ error: 'Choisissez un opérateur et saisissez un numéro valide.' })
   }
-  if (!Number.isFinite(amount) || amount <= 0) {
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
     return response.status(400).json({ error: 'Saisissez un montant valide.' })
   }
   if (amount < 10000) return response.status(400).json({ error: 'Le retrait minimum est de 10 000 Ar.' })
   if (amount > wallet.balance) return response.status(400).json({ error: 'Montant supérieur à votre capital disponible.' })
   await runTransaction(async () => {
-    await db.prepare(`UPDATE wallets SET balance = balance - ? WHERE user_id = ?`)
-      .run(amount, request.userId)
+    // The balance condition lives in the UPDATE so two simultaneous requests cannot overdraw.
+    const debit = await db.prepare(`UPDATE wallets SET balance = balance - ? WHERE user_id = ? AND balance >= ?`)
+      .run(amount, request.userId, amount)
+    if (debit.changes !== 1) {
+      throw Object.assign(new Error('Montant supérieur à votre capital disponible.'), { statusCode: 400 })
+    }
+    const transactionId = await addTransaction(
+      request.userId, 'retrait', `Retrait ${operatorName} · ${phone}`, -amount, 'En attente',
+    )
     await db.prepare(`
       INSERT INTO payment_requests
-        (user_id, direction, operator, phone, amount, status, created_at)
-      VALUES (?, 'retrait', ?, ?, ?, 'En attente', ?)
-    `).run(request.userId, operatorName, phone, amount, new Date().toISOString())
-    await addTransaction(request.userId, 'retrait', `Retrait ${operatorName} · ${phone}`, -amount, 'En attente')
+        (user_id, direction, operator, phone, amount, status, created_at, transaction_id)
+      VALUES (?, 'retrait', ?, ?, ?, 'En attente', ?, ?)
+    `).run(request.userId, operatorName, phone, amount, new Date().toISOString(), transactionId)
   })
   response.json(await publicState(request.userId))
 })
@@ -827,10 +885,17 @@ app.post('/api/vip/purchase', auth, async (request, response) => {
   const expires = new Date()
   expires.setDate(expires.getDate() + VIP_DURATION_DAYS)
   await runTransaction(async () => {
-    await db.prepare(`UPDATE users SET vip_level = ?, vip_expires_at = ? WHERE id = ?`)
-      .run(targetLevel, expires.toISOString(), request.userId)
-    await db.prepare(`UPDATE wallets SET balance = balance - ? WHERE user_id = ?`)
-      .run(cost, request.userId)
+    const upgraded = await db.prepare(`
+      UPDATE users SET vip_level = ?, vip_expires_at = ? WHERE id = ? AND vip_level = ?
+    `).run(targetLevel, expires.toISOString(), request.userId, currentLevel)
+    if (upgraded.changes !== 1) {
+      throw Object.assign(new Error('Votre niveau VIP a changé, réessayez.'), { statusCode: 409 })
+    }
+    const debit = await db.prepare(`UPDATE wallets SET balance = balance - ? WHERE user_id = ? AND balance >= ?`)
+      .run(cost, request.userId, cost)
+    if (debit.changes !== 1) {
+      throw Object.assign(new Error('Solde insuffisant : rechargez votre capital.'), { statusCode: 400 })
+    }
     await addTransaction(request.userId, 'vip', `Achat ${target.name}`, -target.price, 'Validé')
     if (refund > 0) {
       await addTransaction(request.userId, 'vip', `Remboursement 50 % ${current.name}`, refund, 'Validé')
@@ -914,6 +979,118 @@ app.post('/api/campaigns/:campaignId/claim', auth, upload.single('proof'), async
   response.json(await publicState(request.userId))
 })
 
+const PENDING = 'En attente'
+const DIRECTIONS = ['recharge', 'retrait']
+
+function httpError(statusCode, message) {
+  return Object.assign(new Error(message), { statusCode })
+}
+
+app.get('/api/admin/summary', auth, adminOnly, async (_request, response) => {
+  const rows = await db.prepare(`
+    SELECT direction, COUNT(*) AS count, COALESCE(SUM(amount), 0) AS total
+    FROM payment_requests WHERE status = ? GROUP BY direction
+  `).all(PENDING)
+  const summary = Object.fromEntries(DIRECTIONS.map((direction) => [direction, { count: 0, total: 0 }]))
+  for (const row of rows) {
+    summary[row.direction] = { count: Number(row.count), total: Number(row.total) }
+  }
+  response.json(summary)
+})
+
+app.get('/api/admin/payment-requests', auth, adminOnly, async (request, response) => {
+  const direction = DIRECTIONS.includes(request.query.direction) ? request.query.direction : 'recharge'
+  const pending = request.query.status !== 'processed'
+  const rows = await db.prepare(`
+    SELECT p.id, p.direction, p.operator, p.phone, p.amount, p.status,
+           p.created_at AS "createdAt", p.processed_at AS "processedAt",
+           p.decision_note AS "decisionNote", p.payout_reference AS "payoutReference",
+           p.proof_path IS NOT NULL AS "hasProof",
+           u.id AS "userId", u.name AS "userName", u.email AS "userEmail", u.phone AS "userPhone",
+           d.name AS "decidedBy"
+    FROM payment_requests p
+    JOIN users u ON u.id = p.user_id
+    LEFT JOIN users d ON d.id = p.decided_by
+    WHERE p.direction = ? AND ${pending ? 'p.status = ?' : 'p.status <> ?'}
+    ORDER BY p.id ${pending ? 'ASC' : 'DESC'}
+    LIMIT 200
+  `).all(direction, PENDING)
+  response.json(rows.map((row) => ({ ...row, hasProof: Boolean(row.hasProof) })))
+})
+
+app.get('/api/admin/payment-requests/:id/proof', auth, adminOnly, async (request, response) => {
+  const found = await db.prepare(`SELECT proof_path AS "proofPath" FROM payment_requests WHERE id = ?`)
+    .get(Number(request.params.id))
+  const proof = found?.proofPath ? await readProof(found.proofPath) : null
+  if (!proof) return response.status(404).json({ error: 'Preuve introuvable.' })
+  response.set('Cache-Control', 'private, no-store')
+  response.type(proof.contentType).send(proof.body)
+})
+
+app.post('/api/admin/payment-requests/:id/decision', auth, adminOnly, async (request, response) => {
+  const requestId = Number(request.params.id)
+  const approve = request.body.decision === 'approve'
+  if (!approve && request.body.decision !== 'reject') {
+    throw httpError(400, 'Décision invalide.')
+  }
+  const note = String(request.body.note || '').trim().slice(0, 500)
+  const payoutReference = String(request.body.payoutReference || '').trim().slice(0, 120)
+
+  const found = await db.prepare(`SELECT user_id AS "userId", direction FROM payment_requests WHERE id = ?`)
+    .get(requestId)
+  if (!found) throw httpError(404, 'Demande introuvable.')
+  if (found.userId === request.userId) {
+    throw httpError(403, 'Un administrateur ne peut pas traiter sa propre demande.')
+  }
+  if (!approve && !note) throw httpError(400, 'Indiquez le motif du refus.')
+  if (approve && found.direction === 'retrait' && !payoutReference) {
+    throw httpError(400, 'Indiquez la référence du transfert envoyé au membre.')
+  }
+
+  await runTransaction(async () => {
+    // Only one decision can win: the status condition makes a second click a no-op.
+    const claimed = await db.prepare(`
+      UPDATE payment_requests
+      SET status = ?, processed_at = ?, decided_by = ?, decision_note = ?, payout_reference = ?
+      WHERE id = ? AND status = ?
+    `).run(
+      approve ? 'Validé' : 'Refusé',
+      new Date().toISOString(),
+      request.userId,
+      note || null,
+      payoutReference || null,
+      requestId,
+      PENDING,
+    )
+    if (claimed.changes !== 1) throw httpError(409, 'Cette demande a déjà été traitée.')
+
+    const payment = await db.prepare(`
+      SELECT user_id AS "userId", direction, amount, transaction_id AS "transactionId"
+      FROM payment_requests WHERE id = ?
+    `).get(requestId)
+
+    let walletUpdate = null
+    if (payment.direction === 'recharge' && approve) {
+      walletUpdate = `UPDATE wallets SET balance = balance + ? WHERE user_id = ?`
+    } else if (payment.direction === 'retrait' && approve) {
+      walletUpdate = `UPDATE wallets SET total_withdrawn = total_withdrawn + ? WHERE user_id = ?`
+    } else if (payment.direction === 'retrait') {
+      // Refused withdrawal: the amount was debited at request time, give it back.
+      walletUpdate = `UPDATE wallets SET balance = balance + ? WHERE user_id = ?`
+    }
+    if (walletUpdate) {
+      const updated = await db.prepare(walletUpdate).run(payment.amount, payment.userId)
+      if (updated.changes !== 1) throw httpError(409, 'Portefeuille du membre introuvable.')
+    }
+
+    if (payment.transactionId) {
+      await db.prepare(`UPDATE transactions SET status = ? WHERE id = ?`)
+        .run(approve ? 'Validé' : 'Refusé', payment.transactionId)
+    }
+  })
+  response.json({ ok: true })
+})
+
 app.use((error, _request, response, _next) => {
   const status = error.statusCode || error.status || (error instanceof multer.MulterError ? 400 : 500)
   if (status >= 500) console.error(error)
@@ -922,6 +1099,7 @@ app.use((error, _request, response, _next) => {
   })
 })
 
+await ensureSchema()
 await db.prepare('SELECT 1 FROM users LIMIT 0').all()
 await seedDevelopmentData()
 

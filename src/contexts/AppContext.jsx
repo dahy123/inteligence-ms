@@ -221,6 +221,7 @@ export function AppProvider({ children }) {
     linkSocial,
     unlinkSocial,
     showToast,
+    apiRequest,
   }
 
   return (

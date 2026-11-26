@@ -26,6 +26,28 @@ npm run dev
 - E-mail : demo@smartcapital.mg
 - Mot de passe : demo123
 
+- Admin (développement uniquement) : admin@smartcapital.mg / admin123
+
+## Espace admin
+
+`/admin` (lien « Espace admin » dans le profil, visible seulement pour `role = 'admin'`) :
+
+- **Recharges** : voir la preuve, **Valider** (crédite le solde une seule fois) ou **Refuser**
+  avec un motif.
+- **Retraits** : envoyer l’argent au numéro affiché, puis **Marquer payé** avec la référence du
+  transfert. **Refuser** rend le montant au membre.
+- Chaque décision enregistre l’admin, la date, le motif ou la référence.
+
+Un admin ne peut pas traiter ses propres demandes. Pour désigner un admin en production, dans
+**Supabase → SQL Editor** :
+
+```sql
+UPDATE public.users SET role = 'admin' WHERE email = 'vous@exemple.mg';
+```
+
+Les colonnes nécessaires (`supabase/migrations/20261126000000_admin_space.sql`) sont ajoutées
+automatiquement au démarrage de l’API.
+
 ## Déploiement Supabase, Render et Vercel
 
 Le dépôt contient `supabase/migrations/`, `render.yaml` et `vercel.json` pour préparer les trois

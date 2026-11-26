@@ -160,6 +160,20 @@ function createSqliteDatabase() {
     database.exec('ALTER TABLE social_verifications ADD COLUMN verification_code TEXT')
   }
 
+  const addMissingColumns = (table, columns) => {
+    const existing = database.prepare(`PRAGMA table_info(${table})`).all().map((column) => column.name)
+    for (const [name, definition] of columns) {
+      if (!existing.includes(name)) database.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`)
+    }
+  }
+  addMissingColumns('users', [['role', "TEXT NOT NULL DEFAULT 'member'"]])
+  addMissingColumns('payment_requests', [
+    ['transaction_id', 'INTEGER REFERENCES transactions(id)'],
+    ['decided_by', 'INTEGER REFERENCES users(id)'],
+    ['decision_note', 'TEXT'],
+    ['payout_reference', 'TEXT'],
+  ])
+
   return database
 }
 
@@ -187,6 +201,23 @@ function runSqliteQuery(work) {
   return transactionContext.getStore() === 'sqlite'
     ? Promise.resolve(work())
     : withSqliteLock(work)
+}
+
+// Same statements as supabase/migrations/20261126000000_admin_space.sql, so a deploy never
+// runs code that expects columns the production database does not have yet.
+const postgresSchemaUpdates = `
+  ALTER TABLE public.users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member';
+  ALTER TABLE public.payment_requests
+    ADD COLUMN IF NOT EXISTS transaction_id INTEGER REFERENCES public.transactions(id),
+    ADD COLUMN IF NOT EXISTS decided_by INTEGER REFERENCES public.users(id),
+    ADD COLUMN IF NOT EXISTS decision_note TEXT,
+    ADD COLUMN IF NOT EXISTS payout_reference TEXT;
+  CREATE INDEX IF NOT EXISTS payment_requests_status_idx
+    ON public.payment_requests (status, direction, id);
+`
+
+export async function ensureSchema() {
+  if (postgres) await postgres.query(postgresSchemaUpdates)
 }
 
 export const db = {

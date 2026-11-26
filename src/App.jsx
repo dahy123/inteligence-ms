@@ -9,6 +9,7 @@ import Vip from './pages/Vip'
 import Wallet from './pages/Wallet'
 import Profile from './pages/Profile'
 import Affiliation from './pages/Affiliation'
+import Admin from './pages/Admin'
 
 function Protected({ children }) {
   const { user, authLoading } = useApp()
@@ -23,6 +24,11 @@ function Protected({ children }) {
     return <Navigate to="/connexion" replace />
   }
   return children
+}
+
+function AdminOnly({ children }) {
+  const { user } = useApp()
+  return user?.role === 'admin' ? children : <Navigate to="/tableau-de-bord" replace />
 }
 
 export default function App() {
@@ -44,6 +50,7 @@ export default function App() {
         <Route path="/portefeuille" element={<Wallet />} />
         <Route path="/profil" element={<Profile />} />
         <Route path="/affiliation" element={<Affiliation />} />
+        <Route path="/admin" element={<AdminOnly><Admin /></AdminOnly>} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
