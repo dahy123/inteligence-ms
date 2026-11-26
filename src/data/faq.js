@@ -27,6 +27,6 @@ export const FAQ_ENTRIES = [
   {
     question: "Comment recharger ou retirer mon capital ?",
     answer:
-      "Depuis le portefeuille, vous pouvez recharger par Mobile Money et demander un retrait à partir de 10 000 Ar. Dans cette démonstration, les opérations sont simulées.",
+      "Depuis le portefeuille, vous pouvez recharger par Mobile Money et demander un retrait à partir de 10 000 Ar. Les recharges sont créditées après vérification de la référence de transaction, et les retraits sont traités sous 48 heures.",
   },
 ]

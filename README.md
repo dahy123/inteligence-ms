@@ -21,25 +21,30 @@ npm run dev
 - Application : http://localhost:5173
 - API : http://localhost:3001
 
-## Compte de démonstration
-
-- E-mail : demo@smartcapital.mg
-- Mot de passe : demo123
-
-- Admin (développement uniquement) : admin@smartcapital.mg / admin123
+Aucun compte n’est créé automatiquement : inscrivez-vous dans l’application.
 
 ## Espace admin
 
-`/admin` (lien « Espace admin » dans le profil, visible seulement pour `role = 'admin'`) :
+`/admin` (lien « Espace admin » dans le profil, visible seulement pour `role = 'admin'`), avec
+un menu **Tableau de bord**, **Recharges** et **Retraits** :
 
-- **Recharges** : voir la preuve, **Valider** (crédite le solde une seule fois) ou **Refuser**
-  avec un motif.
+- **Tableau de bord** : demandes à traiter, montants validés/payés, nombre de membres, soldes
+  cumulés et dernières demandes.
+- **Recharges** : le membre déclare la **référence de transaction** reçue par SMS. Vérifier
+  cette référence sur le compte marchand, puis **Valider** (crédite le solde une seule fois) ou
+  **Refuser** avec un motif. Une même référence ne peut pas être déclarée deux fois.
 - **Retraits** : envoyer l’argent au numéro affiché, puis **Marquer payé** avec la référence du
   transfert. **Refuser** rend le montant au membre.
 - Chaque décision enregistre l’admin, la date, le motif ou la référence.
 
-Un admin ne peut pas traiter ses propres demandes. Pour désigner un admin en production, dans
-**Supabase → SQL Editor** :
+Un admin ne peut pas traiter ses propres demandes. Pour désigner un admin (le compte doit
+déjà exister) :
+
+```powershell
+npm run make-admin -- vous@exemple.mg
+```
+
+Ou en production, dans **Supabase → SQL Editor** :
 
 ```sql
 UPDATE public.users SET role = 'admin' WHERE email = 'vous@exemple.mg';
@@ -77,10 +82,9 @@ depuis **Supabase → SQL Editor**.
 
 Ne jamais publier ni envoyer dans le chat le mot de passe PostgreSQL ou la clé JWT
 `service_role`. Ces valeurs ne doivent être définies que dans les secrets Render ou dans un
-fichier `.env` local ignoré par Git. V5/V6 et les numéros de paiement de démonstration ne
+fichier `.env` local ignoré par Git. V5/V6 et les numéros marchands provisoires de `src/pages/Wallet.jsx` ne
 constituent pas des paramètres de production. Aucun compte ni historique SQLite local n’est
 copié automatiquement vers Supabase.
 
 En production, le serveur refuse de démarrer sans `DATABASE_URL`, un `JWT_SECRET` d’au moins
-32 caractères, `CLIENT_ORIGIN` et les identifiants du stockage privé Supabase. Le compte démo
-n’est créé qu’en développement.
+32 caractères, `CLIENT_ORIGIN` et les identifiants du stockage privé Supabase.

@@ -3,7 +3,6 @@ import { useSearchParams } from 'react-router-dom'
 import { useApp, WITHDRAW_MIN } from '../contexts/AppContext'
 import { formatAriary, formatDate } from '../lib/format'
 import Icon from '../components/Icon'
-import ProofUpload from '../components/ProofUpload'
 import OperatorLogo from '../components/OperatorLogo'
 
 const RECHARGE_AMOUNTS = [5000, 10000, 50000, 100000]
@@ -48,20 +47,13 @@ export default function Wallet() {
   const [rechargeValue, setRechargeValue] = useState('')
   const [withdrawValue, setWithdrawValue] = useState('')
   const [operatorId, setOperatorId] = useState('')
-  const [proofUrl, setProofUrl] = useState('')
-  const [proofFile, setProofFile] = useState(null)
+  const [reference, setReference] = useState('')
   const [withdrawOperatorId, setWithdrawOperatorId] = useState('')
   const [withdrawPhone, setWithdrawPhone] = useState('')
   const [withdrawPassword, setWithdrawPassword] = useState('')
 
   const operator = OPERATORS.find((item) => item.id === operatorId)
   const withdrawOperator = OPERATORS.find((item) => item.id === withdrawOperatorId)
-
-  function clearProof() {
-    if (proofUrl) URL.revokeObjectURL(proofUrl)
-    setProofUrl('')
-    setProofFile(null)
-  }
 
   function copyOperatorNumber() {
     if (!operator) return
@@ -82,11 +74,11 @@ export default function Wallet() {
       showToast('Saisissez un montant valide.', 'error')
       return
     }
-    if (!proofUrl) {
-      showToast('Ajoutez la capture du transfert.', 'error')
+    if (reference.trim().length < 4) {
+      showToast('Saisissez la référence de la transaction.', 'error')
       return
     }
-    const result = await recharge(amount, operator.name, proofFile)
+    const result = await recharge(amount, operator.name, reference.trim())
     if (!result.ok) {
       showToast(result.error, 'error')
       return
@@ -94,7 +86,7 @@ export default function Wallet() {
     showToast(`Demande de recharge ${operator.name} enregistrée, en attente de vérification.`)
     setRechargeValue('')
     setOperatorId('')
-    clearProof()
+    setReference('')
   }
 
   async function handleWithdraw(event) {
@@ -211,8 +203,8 @@ export default function Wallet() {
               </button>
             </div>
             <p className="mt-2 text-[11px] text-slate-500">
-              Numéro de démonstration. Envoyez le montant par {operator.displayName}, puis joignez
-              la capture du transfert.
+              Envoyez le montant à ce numéro par {operator.displayName}, puis saisissez ci-dessous
+              la référence de la transaction reçue par SMS.
             </p>
           </div>
         )}
@@ -241,13 +233,25 @@ export default function Wallet() {
           ))}
         </div>
 
-        <ProofUpload
-          value={proofUrl}
-          onChange={setProofUrl}
-          onFileChange={setProofFile}
-          onError={(message) => showToast(message, 'error')}
-          label="Preuve de recharge"
-        />
+        <div>
+          <label htmlFor="recharge-reference" className="mb-1 block text-xs font-medium text-slate-400">
+            Référence de la transaction
+          </label>
+          <input
+            id="recharge-reference"
+            className="field font-mono uppercase"
+            placeholder="Ex. MP261126.1234.A56789"
+            value={reference}
+            onChange={(event) => setReference(event.target.value)}
+            autoComplete="off"
+            maxLength={60}
+            required
+          />
+          <p className="mt-1 text-[11px] text-slate-500">
+            Elle figure dans le SMS de confirmation de votre opérateur. Votre recharge est créditée
+            après vérification.
+          </p>
+        </div>
 
         <button type="submit" className="btn-primary w-full">
           <Icon name="down" size={16} />

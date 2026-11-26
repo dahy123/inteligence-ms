@@ -11,7 +11,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "dev:server": "node --watch server/app.js",
-    "start:server": "node server/app.js"
+    "start:server": "node server/app.js",
+    "make-admin": "node server/make-admin.js"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.2.4",

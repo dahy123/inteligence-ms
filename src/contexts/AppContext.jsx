@@ -93,15 +93,11 @@ export function AppProvider({ children }) {
     setState(nextState)
   }
 
-  async function recharge(amount, operatorName, proofFile) {
+  async function recharge(amount, operatorName, reference) {
     try {
-      const body = new FormData()
-      body.append('amount', String(amount))
-      body.append('operatorName', operatorName)
-      if (proofFile) body.append('proof', proofFile)
       const nextState = await apiRequest('/api/wallet/recharge', {
         method: 'POST',
-        body,
+        body: JSON.stringify({ amount, operatorName, reference }),
       })
       setState(nextState)
       return { ok: true }

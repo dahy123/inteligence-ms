@@ -24,16 +24,6 @@ export default function Login() {
     navigate('/tableau-de-bord')
   }
 
-  async function useDemoAccount() {
-    setEmail('demo@smartcapital.mg')
-    setPassword('demo123')
-    setError('')
-    const result = await login('demo@smartcapital.mg', 'demo123')
-    if (result.ok) {
-      navigate('/tableau-de-bord')
-    }
-  }
-
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-5 py-10">
       <div className="mb-8 text-center animate-rise">
@@ -87,16 +77,7 @@ export default function Login() {
         <button type="submit" className="btn-primary w-full">
           Se connecter
         </button>
-
-        <button type="button" onClick={useDemoAccount} className="btn-ghost w-full">
-          Utiliser le compte de démonstration
-        </button>
       </form>
-
-      <div className="mt-4 rounded-2xl border border-line bg-ink-900/50 p-3 text-center text-xs text-slate-400">
-        Compte démo : <span className="text-slate-200">demo@smartcapital.mg</span> /{' '}
-        <span className="text-slate-200">demo123</span>
-      </div>
 
       <p className="mt-6 text-center text-sm text-slate-400">
         Pas encore de compte ?{' '}

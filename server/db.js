@@ -172,7 +172,13 @@ function createSqliteDatabase() {
     ['decided_by', 'INTEGER REFERENCES users(id)'],
     ['decision_note', 'TEXT'],
     ['payout_reference', 'TEXT'],
+    ['transaction_reference', 'TEXT'],
   ])
+  database.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS payment_requests_reference_idx
+      ON payment_requests (operator, transaction_reference)
+      WHERE direction = 'recharge' AND status <> 'Refusé' AND transaction_reference IS NOT NULL
+  `)
 
   return database
 }
@@ -211,7 +217,11 @@ const postgresSchemaUpdates = `
     ADD COLUMN IF NOT EXISTS transaction_id INTEGER REFERENCES public.transactions(id),
     ADD COLUMN IF NOT EXISTS decided_by INTEGER REFERENCES public.users(id),
     ADD COLUMN IF NOT EXISTS decision_note TEXT,
-    ADD COLUMN IF NOT EXISTS payout_reference TEXT;
+    ADD COLUMN IF NOT EXISTS payout_reference TEXT,
+    ADD COLUMN IF NOT EXISTS transaction_reference TEXT;
+  CREATE UNIQUE INDEX IF NOT EXISTS payment_requests_reference_idx
+    ON public.payment_requests (operator, transaction_reference)
+    WHERE direction = 'recharge' AND status <> 'Refusé' AND transaction_reference IS NOT NULL;
   CREATE INDEX IF NOT EXISTS payment_requests_status_idx
     ON public.payment_requests (status, direction, id);
 `

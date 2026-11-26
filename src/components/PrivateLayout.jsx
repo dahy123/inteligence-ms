@@ -18,7 +18,7 @@ export default function PrivateLayout() {
 
   const profileTabActive =
     location.pathname === '/profil' ||
-    ['/portefeuille', '/affiliation', '/admin'].includes(location.pathname)
+    ['/portefeuille', '/affiliation'].includes(location.pathname)
 
   return (
     <div className="min-h-screen">

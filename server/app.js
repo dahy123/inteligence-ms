@@ -287,62 +287,8 @@ async function addTransaction(userId, type, label, amount, status = 'Validé') {
   return Number(result.lastInsertRowid)
 }
 
-const demoEmail = 'demo@smartcapital.mg'
 async function runTransaction(work) {
   return db.transaction(work)
-}
-
-async function seedDevelopmentData() {
-  if (process.env.NODE_ENV === 'production' || process.env.SEED_DEMO_DATA === 'false') return
-
-  let demo = await db.prepare(`SELECT id FROM users WHERE email = ?`).get(demoEmail)
-  if (!demo) {
-    const inserted = await db.prepare(`
-      INSERT INTO users (name, email, phone, password_hash, mode, vip_level, vip_expires_at,
-                         socials, referral_code, joined_at)
-      VALUES (?, ?, ?, ?, 'worker', 0, NULL, '{}', '', ?)
-    `).run('Rina Démo', demoEmail, '034 12 345 67',
-      bcrypt.hashSync('demo123', 12), '2026-11-01T00:00:00.000Z')
-    demo = { id: Number(inserted.lastInsertRowid) }
-    await db.prepare(`UPDATE users SET referral_code = ? WHERE id = ?`)
-      .run(makeReferralCode(demo.id, demoEmail), demo.id)
-    await db.prepare(`
-      INSERT INTO wallets (user_id, balance, total_earned, total_withdrawn)
-      VALUES (?, 50000, 0, 0)
-    `).run(demo.id)
-  }
-
-  const adminEmail = 'admin@smartcapital.mg'
-  if (!await db.prepare(`SELECT id FROM users WHERE email = ?`).get(adminEmail)) {
-    const inserted = await db.prepare(`
-      INSERT INTO users (name, email, phone, password_hash, mode, vip_level, vip_expires_at,
-                         socials, referral_code, joined_at, role)
-      VALUES (?, ?, ?, ?, 'worker', 0, NULL, '{}', '', ?, 'admin')
-    `).run('Admin Démo', adminEmail, '034 00 000 00',
-      bcrypt.hashSync('admin123', 12), new Date().toISOString())
-    const adminId = Number(inserted.lastInsertRowid)
-    await db.prepare(`UPDATE users SET referral_code = ? WHERE id = ?`)
-      .run(makeReferralCode(adminId, adminEmail), adminId)
-    await db.prepare(`INSERT INTO wallets (user_id, balance, total_earned, total_withdrawn) VALUES (?, 0, 0, 0)`)
-      .run(adminId)
-  }
-
-  const campaignCount = await db.prepare(`SELECT COUNT(*) AS count FROM campaigns`).get()
-  if (Number(campaignCount.count) === 0) {
-    const seeds = [
-      ['facebook', 'Réaction', 'https://www.facebook.com', 500, 25000, 132],
-      ['tiktok', 'Abonnement', 'https://www.tiktok.com', 1000, 50000, 418],
-      ['youtube', 'Commentaire', 'https://www.youtube.com', 2000, 100000, 900],
-    ]
-    const insert = db.prepare(`
-      INSERT INTO campaigns (user_id, network, action, url, quantity, budget, status, progress, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'En cours', ?, ?)
-    `)
-    for (const [index, seed] of seeds.entries()) {
-      await insert.run(demo.id, seed[0], seed[1], seed[2], seed[3], seed[4], seed[5],
-        new Date(Date.now() - (index + 1) * 86400000).toISOString())
-    }
-  }
 }
 
 app.get('/api/health', async (_request, response) => {
@@ -749,46 +695,49 @@ app.get('/api/oauth/instagram/callback', auth, (request, response, next) =>
   metaCallback(request, response, next, 'instagram'),
 )
 
-app.post('/api/wallet/recharge', auth, upload.single('proof'), async (request, response) => {
+const OPERATOR_NAMES = ['MVola', 'Orange Money', 'Airtel Money']
+
+app.post('/api/wallet/recharge', auth, async (request, response) => {
   const amount = Number(request.body.amount)
   const operatorName = request.body.operatorName
-  if (!['MVola', 'Orange Money', 'Airtel Money'].includes(operatorName)) {
-    discardUpload(request.file)
+  const reference = String(request.body.reference || '').trim().toUpperCase()
+  if (!OPERATOR_NAMES.includes(operatorName)) {
     return response.status(400).json({ error: 'Opérateur Mobile Money inconnu.' })
   }
-  if (!Number.isSafeInteger(amount) || amount <= 0 || !request.file) {
-    discardUpload(request.file)
-    if (!request.file) {
-      return response.status(400).json({ error: 'Ajoutez la preuve du transfert.' })
-    }
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
     return response.status(400).json({ error: 'Saisissez un montant valide.' })
   }
+  if (!/^[A-Z0-9][A-Z0-9.\-_/ ]{3,59}$/.test(reference)) {
+    return response.status(400).json({
+      error: 'Saisissez la référence de la transaction reçue par SMS (lettres et chiffres).',
+    })
+  }
   const member = await getUser(request.userId)
-  const proofPath = await storeProof(request.file)
   try {
     await runTransaction(async () => {
       const transactionId = await addTransaction(
-        request.userId, 'recharge', `Recharge ${operatorName}`, amount, 'En attente',
+        request.userId, 'recharge', `Recharge ${operatorName} · ${reference}`, amount, 'En attente',
       )
       await db.prepare(`
         INSERT INTO payment_requests
-          (user_id, direction, operator, phone, amount, proof_path, status, created_at, transaction_id)
-        VALUES (?, 'recharge', ?, ?, ?, ?, 'En attente', ?, ?)
+          (user_id, direction, operator, phone, amount, status, created_at,
+           transaction_id, transaction_reference)
+        VALUES (?, 'recharge', ?, ?, ?, 'En attente', ?, ?, ?)
       `).run(
         request.userId,
         operatorName,
         member.phone,
         amount,
-        proofPath,
         new Date().toISOString(),
         transactionId,
+        reference,
       )
     })
   } catch (error) {
-    try {
-      await removeProof(proofPath)
-    } catch (cleanupError) {
-      console.error(cleanupError)
+    if (error.code === '23505' || String(error).includes('UNIQUE')) {
+      return response.status(409).json({
+        error: 'Cette référence de transaction a déjà été déclarée.',
+      })
     }
     throw error
   }
@@ -805,7 +754,7 @@ app.post('/api/wallet/withdraw', auth, async (request, response) => {
     return response.status(401).json({ error: 'Le mot de passe est incorrect.' })
   }
   const wallet = await getWallet(request.userId)
-  if (!['MVola', 'Orange Money', 'Airtel Money'].includes(operatorName) || phone.length < 8) {
+  if (!OPERATOR_NAMES.includes(operatorName) || phone.length < 8) {
     return response.status(400).json({ error: 'Choisissez un opérateur et saisissez un numéro valide.' })
   }
   if (!Number.isSafeInteger(amount) || amount <= 0) {
@@ -998,6 +947,44 @@ app.get('/api/admin/summary', auth, adminOnly, async (_request, response) => {
   response.json(summary)
 })
 
+app.get('/api/admin/dashboard', auth, adminOnly, async (_request, response) => {
+  const [byStatus, members, balances, recent] = await Promise.all([
+    db.prepare(`
+      SELECT direction, status, COUNT(*) AS count, COALESCE(SUM(amount), 0) AS total
+      FROM payment_requests GROUP BY direction, status
+    `).all(),
+    db.prepare(`
+      SELECT COUNT(*) AS total,
+             COALESCE(SUM(CASE WHEN vip_level > 0 THEN 1 ELSE 0 END), 0) AS vip
+      FROM users WHERE role <> 'admin'
+    `).get(),
+    db.prepare(`SELECT COALESCE(SUM(balance), 0) AS total FROM wallets`).get(),
+    db.prepare(`
+      SELECT p.id, p.direction, p.operator, p.amount, p.status, p.created_at AS "createdAt",
+             u.name AS "userName"
+      FROM payment_requests p JOIN users u ON u.id = p.user_id
+      ORDER BY p.id DESC LIMIT 8
+    `).all(),
+  ])
+  const totals = {}
+  for (const direction of DIRECTIONS) {
+    totals[direction] = Object.fromEntries(
+      [PENDING, 'Validé', 'Refusé'].map((status) => [status, { count: 0, total: 0 }]),
+    )
+  }
+  for (const row of byStatus) {
+    if (totals[row.direction]?.[row.status]) {
+      totals[row.direction][row.status] = { count: Number(row.count), total: Number(row.total) }
+    }
+  }
+  response.json({
+    totals,
+    members: { total: Number(members.total), vip: Number(members.vip) },
+    balances: Number(balances.total),
+    recent,
+  })
+})
+
 app.get('/api/admin/payment-requests', auth, adminOnly, async (request, response) => {
   const direction = DIRECTIONS.includes(request.query.direction) ? request.query.direction : 'recharge'
   const pending = request.query.status !== 'processed'
@@ -1006,6 +993,7 @@ app.get('/api/admin/payment-requests', auth, adminOnly, async (request, response
            p.created_at AS "createdAt", p.processed_at AS "processedAt",
            p.decision_note AS "decisionNote", p.payout_reference AS "payoutReference",
            p.proof_path IS NOT NULL AS "hasProof",
+           p.transaction_reference AS "transactionReference",
            u.id AS "userId", u.name AS "userName", u.email AS "userEmail", u.phone AS "userPhone",
            d.name AS "decidedBy"
     FROM payment_requests p
@@ -1101,7 +1089,6 @@ app.use((error, _request, response, _next) => {
 
 await ensureSchema()
 await db.prepare('SELECT 1 FROM users LIMIT 0').all()
-await seedDevelopmentData()
 
 app.listen(port, () => {
   console.log(`Smart Capital API listening on port ${port}`)
