@@ -37,8 +37,29 @@ un menu **Tableau de bord**, **Recharges** et **Retraits** :
   transfert. **Refuser** rend le montant au membre.
 - Chaque décision enregistre l’admin, la date, le motif ou la référence.
 
-Un admin ne peut pas traiter ses propres demandes. Pour désigner un admin (le compte doit
-déjà exister) :
+Un admin ne peut pas traiter ses propres demandes.
+
+### Comptes admin par défaut
+
+Au démarrage, l’API crée les comptes suivants s’ils n’existent pas (liste dans
+`server/config.js`) avec le mot de passe initial `123456` :
+
+- k-admin@gmail.com
+- s-admin@gmail.com
+- o-admin@gmail.com
+
+À la première connexion, l’admin doit choisir un nouveau mot de passe (8 caractères minimum)
+avant d’accéder à l’espace admin. Une adresse déjà inscrite comme membre n’est jamais promue
+automatiquement.
+
+### Changer le mot de passe
+
+Tout compte peut changer son mot de passe : **Profil → Mot de passe** pour les membres
+(6 caractères minimum), **Mot de passe** dans le menu de l’espace admin pour les admins.
+
+### Désigner un autre admin
+
+Le compte doit déjà exister :
 
 ```powershell
 npm run make-admin -- vous@exemple.mg

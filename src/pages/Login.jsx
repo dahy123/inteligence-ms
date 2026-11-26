@@ -21,7 +21,7 @@ export default function Login() {
       setError(result.error)
       return
     }
-    navigate('/tableau-de-bord')
+    navigate(result.user?.role === 'admin' ? '/admin' : '/tableau-de-bord')
   }
 
   return (

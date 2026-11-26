@@ -74,7 +74,7 @@ export function AppProvider({ children }) {
         body: JSON.stringify({ email, password }),
       })
       setState(nextState)
-      return { ok: true }
+      return { ok: true, user: nextState.user }
     } catch (error) {
       return { ok: false, error: error.message }
     }
@@ -83,6 +83,19 @@ export function AppProvider({ children }) {
   async function logout() {
     await apiRequest('/api/auth/logout', { method: 'POST' })
     setState(null)
+  }
+
+  async function changePassword(currentPassword, newPassword) {
+    try {
+      const nextState = await apiRequest('/api/profile/password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      })
+      setState(nextState)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: error.message }
+    }
   }
 
   async function setMode(mode) {
@@ -208,6 +221,7 @@ export function AppProvider({ children }) {
     login,
     logout,
     setMode,
+    changePassword,
     recharge,
     withdraw,
     claimTask,

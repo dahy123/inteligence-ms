@@ -72,6 +72,10 @@ export default function AdminLayout() {
         </nav>
         <div className="mt-auto space-y-1 border-t border-line pt-4">
           <p className="truncate px-3 pb-2 text-xs text-slate-500">{user.email}</p>
+          <NavLink to="/admin/mot-de-passe" className={linkClass}>
+            <Icon name="lock" size={17} />
+            Mot de passe
+          </NavLink>
           <Link
             to="/tableau-de-bord"
             className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-slate-400 transition hover:bg-ink-800 hover:text-white"
@@ -98,6 +102,9 @@ export default function AdminLayout() {
               SMART <span className="text-gold">ADMIN</span>
             </p>
             <div className="flex items-center gap-1">
+              <Link to="/admin/mot-de-passe" className="chip" aria-label="Changer le mot de passe">
+                <Icon name="lock" size={13} />
+              </Link>
               <Link to="/tableau-de-bord" className="chip" aria-label="Retour à l’application">
                 <Icon name="user" size={13} />
                 App

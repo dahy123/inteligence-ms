@@ -166,7 +166,10 @@ function createSqliteDatabase() {
       if (!existing.includes(name)) database.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`)
     }
   }
-  addMissingColumns('users', [['role', "TEXT NOT NULL DEFAULT 'member'"]])
+  addMissingColumns('users', [
+    ['role', "TEXT NOT NULL DEFAULT 'member'"],
+    ['must_change_password', 'INTEGER NOT NULL DEFAULT 0'],
+  ])
   addMissingColumns('payment_requests', [
     ['transaction_id', 'INTEGER REFERENCES transactions(id)'],
     ['decided_by', 'INTEGER REFERENCES users(id)'],
@@ -213,6 +216,8 @@ function runSqliteQuery(work) {
 // runs code that expects columns the production database does not have yet.
 const postgresSchemaUpdates = `
   ALTER TABLE public.users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member';
+  ALTER TABLE public.users
+    ADD COLUMN IF NOT EXISTS must_change_password INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE public.payment_requests
     ADD COLUMN IF NOT EXISTS transaction_id INTEGER REFERENCES public.transactions(id),
     ADD COLUMN IF NOT EXISTS decided_by INTEGER REFERENCES public.users(id),

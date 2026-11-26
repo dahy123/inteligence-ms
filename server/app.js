@@ -11,6 +11,8 @@ import crypto from 'node:crypto'
 import { db, ensureSchema } from './db.js'
 import { TASKS } from './tasks.js'
 import {
+  DEFAULT_ADMIN_PASSWORD,
+  DEFAULT_ADMINS,
   MAX_AVAILABLE_VIP_LEVEL,
   UPGRADE_REFUND_RATE,
   VIP_DURATION_DAYS,
@@ -168,9 +170,13 @@ function auth(request, response, next) {
 }
 
 async function adminOnly(request, response, next) {
-  const account = await db.prepare(`SELECT role FROM users WHERE id = ?`).get(request.userId)
+  const account = await db.prepare(`SELECT role, must_change_password AS "mustChange" FROM users WHERE id = ?`)
+    .get(request.userId)
   if (account?.role !== 'admin') {
     return response.status(403).json({ error: 'Accès réservé aux administrateurs.' })
+  }
+  if (Number(account.mustChange)) {
+    return response.status(403).json({ error: 'Changez votre mot de passe avant d’accéder à l’espace admin.' })
   }
   next()
 }
@@ -188,7 +194,7 @@ async function getUser(userId) {
   return db.prepare(`
     SELECT id, name, email, phone, mode, vip_level AS "vipLevel",
            vip_expires_at AS "vipExpiresAt", socials, referral_code AS "referralCode",
-           joined_at AS "joinedAt", role
+           joined_at AS "joinedAt", role, must_change_password AS "mustChangePassword"
     FROM users WHERE id = ?
   `).get(userId)
 }
@@ -252,6 +258,7 @@ async function publicState(userId) {
   const user = await getUser(userId)
   if (!user) return null
   user.socials = JSON.parse(user.socials || '{}')
+  user.mustChangePassword = Boolean(Number(user.mustChangePassword))
   const referralCount = await db.prepare(`
     SELECT COUNT(*) AS count FROM users WHERE referred_by = ?
   `).get(userId)
@@ -289,6 +296,34 @@ async function addTransaction(userId, type, label, amount, status = 'Validé') {
 
 async function runTransaction(work) {
   return db.transaction(work)
+}
+
+async function seedDefaultAdmins() {
+  for (const admin of DEFAULT_ADMINS) {
+    const existing = await db.prepare(`SELECT role FROM users WHERE email = ?`).get(admin.email)
+    if (existing) {
+      // Never promote an account someone else may have registered with this address.
+      if (existing.role !== 'admin') {
+        console.warn(`${admin.email} existe déjà sans rôle admin : non modifié.`)
+      }
+      continue
+    }
+    await runTransaction(async () => {
+      const inserted = await db.prepare(`
+        INSERT INTO users (name, email, phone, password_hash, mode, vip_level, vip_expires_at,
+                           socials, referral_code, joined_at, role, must_change_password)
+        VALUES (?, ?, '', ?, 'worker', 0, NULL, '{}', ?, ?, 'admin', 1)
+      `).run(admin.name, admin.email, bcrypt.hashSync(DEFAULT_ADMIN_PASSWORD, 12),
+        `pending-${admin.email}`, new Date().toISOString())
+      const adminId = Number(inserted.lastInsertRowid)
+      await db.prepare(`UPDATE users SET referral_code = ? WHERE id = ?`)
+        .run(makeReferralCode(adminId, admin.email), adminId)
+      await db.prepare(`
+        INSERT INTO wallets (user_id, balance, total_earned, total_withdrawn) VALUES (?, 0, 0, 0)
+      `).run(adminId)
+    })
+    console.log(`Compte admin par défaut créé : ${admin.email}`)
+  }
 }
 
 app.get('/api/health', async (_request, response) => {
@@ -356,6 +391,27 @@ app.post('/api/auth/logout', auth, (_request, response) => {
 app.get('/api/auth/me', auth, async (request, response) => {
   const state = await publicState(request.userId)
   state ? response.json(state) : response.status(404).json({ error: 'Utilisateur introuvable.' })
+})
+
+app.post('/api/profile/password', auth, async (request, response) => {
+  const currentPassword = String(request.body.currentPassword || '')
+  const newPassword = String(request.body.newPassword || '')
+  const account = await db.prepare(`SELECT password_hash, role FROM users WHERE id = ?`).get(request.userId)
+  if (!account || !bcrypt.compareSync(currentPassword, account.password_hash)) {
+    return response.status(401).json({ error: 'Le mot de passe actuel est incorrect.' })
+  }
+  const minLength = account.role === 'admin' ? 8 : 6
+  if (newPassword.length < minLength) {
+    return response.status(400).json({
+      error: `Le nouveau mot de passe doit contenir au moins ${minLength} caractères.`,
+    })
+  }
+  if (newPassword === currentPassword || newPassword === DEFAULT_ADMIN_PASSWORD) {
+    return response.status(400).json({ error: 'Choisissez un mot de passe différent.' })
+  }
+  await db.prepare(`UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?`)
+    .run(bcrypt.hashSync(newPassword, 12), request.userId)
+  response.json(await publicState(request.userId))
 })
 
 app.patch('/api/profile/mode', auth, async (request, response) => {
@@ -1089,6 +1145,7 @@ app.use((error, _request, response, _next) => {
 
 await ensureSchema()
 await db.prepare('SELECT 1 FROM users LIMIT 0').all()
+await seedDefaultAdmins()
 
 app.listen(port, () => {
   console.log(`Smart Capital API listening on port ${port}`)

@@ -2,7 +2,8 @@
 -- Idempotent : l'API l'applique aussi au démarrage (server/db.js, ensureSchema).
 
 ALTER TABLE public.users
-  ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member';
+  ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member',
+  ADD COLUMN IF NOT EXISTS must_change_password INTEGER NOT NULL DEFAULT 0;
 
 ALTER TABLE public.payment_requests
   ADD COLUMN IF NOT EXISTS transaction_id INTEGER REFERENCES public.transactions(id),

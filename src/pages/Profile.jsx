@@ -94,6 +94,20 @@ export default function Profile() {
         <Icon name="chevron" size={16} className="text-slate-500" />
       </Link>
 
+      <Link
+        to="/profil/mot-de-passe"
+        className="flex items-center gap-3 rounded-2xl border border-line bg-ink-900/70 p-3 transition hover:border-gold/40"
+      >
+        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-ink-800 text-gold">
+          <Icon name="lock" size={18} />
+        </span>
+        <div className="flex-1">
+          <p className="text-sm font-semibold text-slate-100">Mot de passe</p>
+          <p className="text-xs text-slate-400">Changer votre mot de passe</p>
+        </div>
+        <Icon name="chevron" size={16} className="text-slate-500" />
+      </Link>
+
       {user.role === 'admin' && (
         <Link
           to="/admin"

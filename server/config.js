@@ -1,3 +1,12 @@
+// Comptes admin créés au démarrage s'ils n'existent pas. Le mot de passe initial doit être
+// changé à la première connexion avant tout accès à l'espace admin.
+export const DEFAULT_ADMINS = [
+  { name: 'K Admin', email: 'k-admin@gmail.com' },
+  { name: 'S Admin', email: 's-admin@gmail.com' },
+  { name: 'O Admin', email: 'o-admin@gmail.com' },
+]
+export const DEFAULT_ADMIN_PASSWORD = '123456'
+
 export const VIP_DURATION_DAYS = 25
 export const UPGRADE_REFUND_RATE = 0.5
 export const MAX_AVAILABLE_VIP_LEVEL = 4

@@ -9,6 +9,7 @@ import Vip from './pages/Vip'
 import Wallet from './pages/Wallet'
 import Profile from './pages/Profile'
 import Affiliation from './pages/Affiliation'
+import ChangePassword from './pages/ChangePassword'
 import AdminLayout from './components/AdminLayout'
 import AdminDashboard from './pages/admin/AdminDashboard'
 import AdminRequests from './pages/admin/AdminRequests'
@@ -24,6 +25,9 @@ function Protected({ children }) {
   }
   if (!user) {
     return <Navigate to="/connexion" replace />
+  }
+  if (user.mustChangePassword) {
+    return <ChangePassword forced />
   }
   return children
 }
@@ -52,6 +56,7 @@ export default function App() {
         <Route path="/portefeuille" element={<Wallet />} />
         <Route path="/profil" element={<Profile />} />
         <Route path="/affiliation" element={<Affiliation />} />
+        <Route path="/profil/mot-de-passe" element={<ChangePassword />} />
       </Route>
       <Route
         path="/admin"
@@ -66,6 +71,7 @@ export default function App() {
         <Route index element={<AdminDashboard />} />
         <Route path="recharges" element={<AdminRequests key="recharge" direction="recharge" />} />
         <Route path="retraits" element={<AdminRequests key="retrait" direction="retrait" />} />
+        <Route path="mot-de-passe" element={<ChangePassword />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
