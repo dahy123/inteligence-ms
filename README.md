@@ -36,6 +36,9 @@ un menu **Tableau de bord**, **Recharges** et **Retraits** :
 - **Retraits** : envoyer l’argent au numéro affiché, puis **Marquer payé** avec la référence du
   transfert. **Refuser** rend le montant au membre.
 - Chaque décision enregistre l’admin, la date, le motif ou la référence.
+- **Utilisateurs** : liste paginée de tous les comptes (recherche par nom, e-mail, téléphone
+  ou code d’invitation ; filtres membres, VIP actifs, admins) et fiche de chaque compte :
+  soldes, VIP, parrain, historique, recharges/retraits et filleuls. Consultation seule.
 - **Numéros marchands** : saisir le numéro (et le nom du titulaire) de MVola, Orange Money et
   Airtel Money, ou désactiver un opérateur. Un opérateur sans numéro ou désactivé n’accepte pas
   de recharge. Chaque recharge garde le numéro marchand affiché au moment de la demande.

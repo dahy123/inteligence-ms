@@ -14,6 +14,8 @@ import AdminLayout from './components/AdminLayout'
 import AdminDashboard from './pages/admin/AdminDashboard'
 import AdminRequests from './pages/admin/AdminRequests'
 import AdminMerchants from './pages/admin/AdminMerchants'
+import AdminUsers from './pages/admin/AdminUsers'
+import AdminUserDetail from './pages/admin/AdminUserDetail'
 
 function Protected({ children }) {
   const { user, authLoading } = useApp()
@@ -72,6 +74,8 @@ export default function App() {
         <Route index element={<AdminDashboard />} />
         <Route path="recharges" element={<AdminRequests key="recharge" direction="recharge" />} />
         <Route path="retraits" element={<AdminRequests key="retrait" direction="retrait" />} />
+        <Route path="utilisateurs" element={<AdminUsers />} />
+        <Route path="utilisateurs/:id" element={<AdminUserDetail />} />
         <Route path="numeros-marchands" element={<AdminMerchants />} />
         <Route path="mot-de-passe" element={<ChangePassword />} />
       </Route>

@@ -1076,6 +1076,110 @@ app.get('/api/admin/dashboard', auth, adminOnly, async (_request, response) => {
   })
 })
 
+const USERS_PAGE_SIZE = 25
+
+function isVipActive(row) {
+  return Number(row.vipLevel) > 0 && row.vipExpiresAt && new Date(row.vipExpiresAt) > new Date()
+}
+
+app.get('/api/admin/users', auth, adminOnly, async (request, response) => {
+  const search = String(request.query.search || '').trim().toLowerCase().slice(0, 80)
+  const filter = ['vip', 'admin', 'member'].includes(request.query.filter) ? request.query.filter : 'all'
+  const page = Math.max(1, Number.parseInt(request.query.page, 10) || 1)
+
+  const conditions = []
+  const params = []
+  if (search) {
+    conditions.push(`(LOWER(u.name) LIKE ? OR LOWER(u.email) LIKE ? OR u.phone LIKE ? OR LOWER(u.referral_code) LIKE ?)`)
+    const like = `%${search.replace(/[%_\\]/g, '')}%`
+    params.push(like, like, like, like)
+  }
+  if (filter === 'vip') {
+    conditions.push(`u.vip_level > 0 AND u.vip_expires_at > ?`)
+    params.push(new Date().toISOString())
+  } else if (filter === 'admin') {
+    conditions.push(`u.role = 'admin'`)
+  } else if (filter === 'member') {
+    conditions.push(`u.role <> 'admin'`)
+  }
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
+
+  const [count, rows] = await Promise.all([
+    db.prepare(`SELECT COUNT(*) AS total FROM users u ${where}`).get(...params),
+    db.prepare(`
+      SELECT u.id, u.name, u.email, u.phone, u.role, u.vip_level AS "vipLevel",
+             u.vip_expires_at AS "vipExpiresAt", u.joined_at AS "joinedAt",
+             u.referral_code AS "referralCode",
+             COALESCE(w.balance, 0) AS balance, COALESCE(w.total_earned, 0) AS "totalEarned",
+             COALESCE(w.total_withdrawn, 0) AS "totalWithdrawn",
+             (SELECT COUNT(*) FROM users r WHERE r.referred_by = u.id) AS referrals
+      FROM users u LEFT JOIN wallets w ON w.user_id = u.id
+      ${where}
+      ORDER BY u.id DESC
+      LIMIT ? OFFSET ?
+    `).all(...params, USERS_PAGE_SIZE, (page - 1) * USERS_PAGE_SIZE),
+  ])
+
+  response.json({
+    total: Number(count.total),
+    page,
+    pageSize: USERS_PAGE_SIZE,
+    users: rows.map((row) => ({
+      ...row,
+      balance: Number(row.balance),
+      totalEarned: Number(row.totalEarned),
+      totalWithdrawn: Number(row.totalWithdrawn),
+      referrals: Number(row.referrals),
+      vipActive: Boolean(isVipActive(row)),
+    })),
+  })
+})
+
+app.get('/api/admin/users/:id', auth, adminOnly, async (request, response) => {
+  const userId = Number(request.params.id)
+  const user = await db.prepare(`
+    SELECT u.id, u.name, u.email, u.phone, u.role, u.vip_level AS "vipLevel",
+           u.vip_expires_at AS "vipExpiresAt", u.joined_at AS "joinedAt",
+           u.referral_code AS "referralCode", r.name AS "referredBy", r.email AS "referredByEmail",
+           COALESCE(w.balance, 0) AS balance, COALESCE(w.total_earned, 0) AS "totalEarned",
+           COALESCE(w.total_withdrawn, 0) AS "totalWithdrawn"
+    FROM users u
+    LEFT JOIN wallets w ON w.user_id = u.id
+    LEFT JOIN users r ON r.id = u.referred_by
+    WHERE u.id = ?
+  `).get(userId)
+  if (!user) throw httpError(404, 'Utilisateur introuvable.')
+
+  const [transactions, requests, referrals] = await Promise.all([
+    db.prepare(`
+      SELECT id, type, label, amount, status, date
+      FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 50
+    `).all(userId),
+    db.prepare(`
+      SELECT id, direction, operator, phone, amount, status, created_at AS "createdAt",
+             transaction_reference AS "transactionReference", payout_reference AS "payoutReference"
+      FROM payment_requests WHERE user_id = ? ORDER BY id DESC LIMIT 50
+    `).all(userId),
+    db.prepare(`
+      SELECT id, name, email, joined_at AS "joinedAt"
+      FROM users WHERE referred_by = ? ORDER BY id DESC LIMIT 50
+    `).all(userId),
+  ])
+
+  response.json({
+    user: {
+      ...user,
+      balance: Number(user.balance),
+      totalEarned: Number(user.totalEarned),
+      totalWithdrawn: Number(user.totalWithdrawn),
+      vipActive: Boolean(isVipActive(user)),
+    },
+    transactions,
+    requests,
+    referrals,
+  })
+})
+
 app.get('/api/admin/payment-operators', auth, adminOnly, async (_request, response) => {
   response.json(await getPaymentOperators())
 })
