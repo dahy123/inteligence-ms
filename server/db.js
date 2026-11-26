@@ -176,7 +176,21 @@ function createSqliteDatabase() {
     ['decision_note', 'TEXT'],
     ['payout_reference', 'TEXT'],
     ['transaction_reference', 'TEXT'],
+    ['merchant_number', 'TEXT'],
   ])
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS payment_operators (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      merchant_number TEXT NOT NULL DEFAULT '',
+      account_name TEXT NOT NULL DEFAULT '',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT,
+      updated_by INTEGER REFERENCES users(id)
+    );
+    INSERT OR IGNORE INTO payment_operators (id, name) VALUES
+      ('mvola', 'MVola'), ('orange', 'Orange Money'), ('airtel', 'Airtel Money');
+  `)
   database.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS payment_requests_reference_idx
       ON payment_requests (operator, transaction_reference)
@@ -212,7 +226,8 @@ function runSqliteQuery(work) {
     : withSqliteLock(work)
 }
 
-// Same statements as supabase/migrations/20261126000000_admin_space.sql, so a deploy never
+// Same statements as supabase/migrations/20261126000000_admin_space.sql and
+// 20261127000000_payment_operators.sql, so a deploy never
 // runs code that expects columns the production database does not have yet.
 const postgresSchemaUpdates = `
   ALTER TABLE public.users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member';
@@ -229,6 +244,20 @@ const postgresSchemaUpdates = `
     WHERE direction = 'recharge' AND status <> 'Refusé' AND transaction_reference IS NOT NULL;
   CREATE INDEX IF NOT EXISTS payment_requests_status_idx
     ON public.payment_requests (status, direction, id);
+  CREATE TABLE IF NOT EXISTS public.payment_operators (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    merchant_number TEXT NOT NULL DEFAULT '',
+    account_name TEXT NOT NULL DEFAULT '',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT,
+    updated_by INTEGER REFERENCES public.users(id)
+  );
+  INSERT INTO public.payment_operators (id, name) VALUES
+    ('mvola', 'MVola'), ('orange', 'Orange Money'), ('airtel', 'Airtel Money')
+  ON CONFLICT (id) DO NOTHING;
+  ALTER TABLE public.payment_operators ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE public.payment_requests ADD COLUMN IF NOT EXISTS merchant_number TEXT;
 `
 
 export async function ensureSchema() {

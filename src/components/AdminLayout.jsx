@@ -7,6 +7,7 @@ const MENU = [
   { to: '/admin', label: 'Tableau de bord', short: 'Accueil', icon: 'home', end: true },
   { to: '/admin/recharges', label: 'Recharges', short: 'Recharges', icon: 'down', badge: 'recharge' },
   { to: '/admin/retraits', label: 'Retraits', short: 'Retraits', icon: 'up', badge: 'retrait' },
+  { to: '/admin/numeros-marchands', label: 'Numéros marchands', short: 'Numéros', icon: 'wallet' },
 ]
 
 function Badge({ count }) {
@@ -126,7 +127,7 @@ export default function AdminLayout() {
           className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-ink-950/95 backdrop-blur lg:hidden"
           style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
         >
-          <div className="grid h-16 grid-cols-3 px-2">
+          <div className="grid h-16 grid-cols-4 px-2">
             {MENU.map((item) => (
               <NavLink
                 key={item.to}

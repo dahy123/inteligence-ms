@@ -13,6 +13,7 @@ import ChangePassword from './pages/ChangePassword'
 import AdminLayout from './components/AdminLayout'
 import AdminDashboard from './pages/admin/AdminDashboard'
 import AdminRequests from './pages/admin/AdminRequests'
+import AdminMerchants from './pages/admin/AdminMerchants'
 
 function Protected({ children }) {
   const { user, authLoading } = useApp()
@@ -71,6 +72,7 @@ export default function App() {
         <Route index element={<AdminDashboard />} />
         <Route path="recharges" element={<AdminRequests key="recharge" direction="recharge" />} />
         <Route path="retraits" element={<AdminRequests key="retrait" direction="retrait" />} />
+        <Route path="numeros-marchands" element={<AdminMerchants />} />
         <Route path="mot-de-passe" element={<ChangePassword />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

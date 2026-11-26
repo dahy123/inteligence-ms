@@ -753,6 +753,34 @@ app.get('/api/oauth/instagram/callback', auth, (request, response, next) =>
 
 const OPERATOR_NAMES = ['MVola', 'Orange Money', 'Airtel Money']
 
+async function getPaymentOperators() {
+  const rows = await db.prepare(`
+    SELECT o.id, o.name, o.merchant_number AS "merchantNumber", o.account_name AS "accountName",
+           o.enabled, o.updated_at AS "updatedAt", u.name AS "updatedBy"
+    FROM payment_operators o LEFT JOIN users u ON u.id = o.updated_by
+    ORDER BY CASE o.id WHEN 'mvola' THEN 1 WHEN 'orange' THEN 2 ELSE 3 END
+  `).all()
+  return rows.map((row) => ({ ...row, enabled: Boolean(Number(row.enabled)) }))
+}
+
+// Madagascar mobile numbers: 10 digits starting with 03, shown as "034 12 345 67".
+function normalizeMerchantNumber(value) {
+  const digits = String(value || '').replace(/\D/g, '').replace(/^261/, '0')
+  if (!/^03\d{8}$/.test(digits)) return null
+  return `${digits.slice(0, 3)} ${digits.slice(3, 5)} ${digits.slice(5, 8)} ${digits.slice(8)}`
+}
+
+app.get('/api/payment-operators', auth, async (_request, response) => {
+  const operators = await getPaymentOperators()
+  response.json(operators.map((operator) => ({
+    id: operator.id,
+    name: operator.name,
+    merchantNumber: operator.enabled ? operator.merchantNumber : '',
+    accountName: operator.enabled ? operator.accountName : '',
+    available: operator.enabled && Boolean(operator.merchantNumber),
+  })))
+})
+
 app.post('/api/wallet/recharge', auth, async (request, response) => {
   const amount = Number(request.body.amount)
   const operatorName = request.body.operatorName
@@ -768,6 +796,12 @@ app.post('/api/wallet/recharge', auth, async (request, response) => {
       error: 'Saisissez la référence de la transaction reçue par SMS (lettres et chiffres).',
     })
   }
+  const paymentOperator = await db.prepare(`
+    SELECT merchant_number AS "merchantNumber", enabled FROM payment_operators WHERE name = ?
+  `).get(operatorName)
+  if (!paymentOperator?.merchantNumber || !Number(paymentOperator.enabled)) {
+    return response.status(400).json({ error: `La recharge ${operatorName} est momentanément indisponible.` })
+  }
   const member = await getUser(request.userId)
   try {
     await runTransaction(async () => {
@@ -777,8 +811,8 @@ app.post('/api/wallet/recharge', auth, async (request, response) => {
       await db.prepare(`
         INSERT INTO payment_requests
           (user_id, direction, operator, phone, amount, status, created_at,
-           transaction_id, transaction_reference)
-        VALUES (?, 'recharge', ?, ?, ?, 'En attente', ?, ?, ?)
+           transaction_id, transaction_reference, merchant_number)
+        VALUES (?, 'recharge', ?, ?, ?, 'En attente', ?, ?, ?, ?)
       `).run(
         request.userId,
         operatorName,
@@ -787,6 +821,7 @@ app.post('/api/wallet/recharge', auth, async (request, response) => {
         new Date().toISOString(),
         transactionId,
         reference,
+        paymentOperator.merchantNumber,
       )
     })
   } catch (error) {
@@ -1041,6 +1076,31 @@ app.get('/api/admin/dashboard', auth, adminOnly, async (_request, response) => {
   })
 })
 
+app.get('/api/admin/payment-operators', auth, adminOnly, async (_request, response) => {
+  response.json(await getPaymentOperators())
+})
+
+app.put('/api/admin/payment-operators/:id', auth, adminOnly, async (request, response) => {
+  const enabled = request.body.enabled !== false
+  const rawNumber = String(request.body.merchantNumber || '').trim()
+  const merchantNumber = rawNumber ? normalizeMerchantNumber(rawNumber) : ''
+  if (merchantNumber === null) {
+    throw httpError(400, 'Numéro invalide : 10 chiffres commençant par 03 (ex. 034 12 345 67).')
+  }
+  if (enabled && !merchantNumber) {
+    throw httpError(400, 'Saisissez le numéro marchand ou désactivez cet opérateur.')
+  }
+  const accountName = String(request.body.accountName || '').trim().slice(0, 80)
+  const updated = await db.prepare(`
+    UPDATE payment_operators
+    SET merchant_number = ?, account_name = ?, enabled = ?, updated_at = ?, updated_by = ?
+    WHERE id = ?
+  `).run(merchantNumber, accountName, enabled ? 1 : 0, new Date().toISOString(), request.userId,
+    request.params.id)
+  if (updated.changes !== 1) throw httpError(404, 'Opérateur introuvable.')
+  response.json(await getPaymentOperators())
+})
+
 app.get('/api/admin/payment-requests', auth, adminOnly, async (request, response) => {
   const direction = DIRECTIONS.includes(request.query.direction) ? request.query.direction : 'recharge'
   const pending = request.query.status !== 'processed'
@@ -1050,6 +1110,7 @@ app.get('/api/admin/payment-requests', auth, adminOnly, async (request, response
            p.decision_note AS "decisionNote", p.payout_reference AS "payoutReference",
            p.proof_path IS NOT NULL AS "hasProof",
            p.transaction_reference AS "transactionReference",
+           p.merchant_number AS "merchantNumber",
            u.id AS "userId", u.name AS "userName", u.email AS "userEmail", u.phone AS "userPhone",
            d.name AS "decidedBy"
     FROM payment_requests p

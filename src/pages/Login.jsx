@@ -11,7 +11,7 @@ export default function Login() {
   const [error, setError] = useState('')
 
   if (user) {
-    return <Navigate to="/tableau-de-bord" replace />
+    return <Navigate to={user.role === 'admin' ? '/admin' : '/tableau-de-bord'} replace />
   }
 
   async function handleSubmit(event) {

@@ -36,6 +36,9 @@ un menu **Tableau de bord**, **Recharges** et **Retraits** :
 - **Retraits** : envoyer l’argent au numéro affiché, puis **Marquer payé** avec la référence du
   transfert. **Refuser** rend le montant au membre.
 - Chaque décision enregistre l’admin, la date, le motif ou la référence.
+- **Numéros marchands** : saisir le numéro (et le nom du titulaire) de MVola, Orange Money et
+  Airtel Money, ou désactiver un opérateur. Un opérateur sans numéro ou désactivé n’accepte pas
+  de recharge. Chaque recharge garde le numéro marchand affiché au moment de la demande.
 
 Un admin ne peut pas traiter ses propres demandes.
 
@@ -103,8 +106,7 @@ depuis **Supabase → SQL Editor**.
 
 Ne jamais publier ni envoyer dans le chat le mot de passe PostgreSQL ou la clé JWT
 `service_role`. Ces valeurs ne doivent être définies que dans les secrets Render ou dans un
-fichier `.env` local ignoré par Git. V5/V6 et les numéros marchands provisoires de `src/pages/Wallet.jsx` ne
-constituent pas des paramètres de production. Aucun compte ni historique SQLite local n’est
+fichier `.env` local ignoré par Git. V5/V6 ne sont pas encore disponibles à l’achat. Aucun compte ni historique SQLite local n’est
 copié automatiquement vers Supabase.
 
 En production, le serveur refuse de démarrer sans `DATABASE_URL`, un `JWT_SECRET` d’au moins

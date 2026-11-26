@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useApp, WITHDRAW_MIN } from '../contexts/AppContext'
 import { formatAriary, formatDate } from '../lib/format'
@@ -8,26 +8,11 @@ import OperatorLogo from '../components/OperatorLogo'
 const RECHARGE_AMOUNTS = [5000, 10000, 50000, 100000]
 const WITHDRAW_AMOUNTS = [10000, 25000, 50000]
 
-// Numéros de démonstration : à remplacer par les vrais numéros marchands.
+// Les numéros marchands sont gérés dans l'espace admin (Numéros marchands).
 const OPERATORS = [
-  {
-    id: 'mvola',
-    name: 'MVola',
-    displayName: 'YAS / MVola',
-    number: '034 12 345 67',
-  },
-  {
-    id: 'orange',
-    name: 'Orange Money',
-    displayName: 'Orange Money',
-    number: '032 12 345 67',
-  },
-  {
-    id: 'airtel',
-    name: 'Airtel Money',
-    displayName: 'Airtel Money',
-    number: '033 12 345 67',
-  },
+  { id: 'mvola', name: 'MVola', displayName: 'YAS / MVola' },
+  { id: 'orange', name: 'Orange Money', displayName: 'Orange Money' },
+  { id: 'airtel', name: 'Airtel Money', displayName: 'Airtel Money' },
 ]
 
 const TYPE_ICONS = {
@@ -41,7 +26,15 @@ const TYPE_ICONS = {
 }
 
 export default function Wallet() {
-  const { wallet, transactions, recharge, withdraw, showToast } = useApp()
+  const { wallet, transactions, recharge, withdraw, showToast, apiRequest } = useApp()
+  const [merchantAccounts, setMerchantAccounts] = useState(null)
+
+  useEffect(() => {
+    apiRequest('/api/payment-operators')
+      .then((rows) => setMerchantAccounts(Object.fromEntries(rows.map((row) => [row.id, row]))))
+      .catch(() => setMerchantAccounts({}))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const [searchParams] = useSearchParams()
   const [tab, setTab] = useState(() => searchParams.get('tab') === 'retrait' ? 'retrait' : 'recharge')
   const [rechargeValue, setRechargeValue] = useState('')
@@ -52,7 +45,11 @@ export default function Wallet() {
   const [withdrawPhone, setWithdrawPhone] = useState('')
   const [withdrawPassword, setWithdrawPassword] = useState('')
 
-  const operator = OPERATORS.find((item) => item.id === operatorId)
+  const selectedOperator = OPERATORS.find((item) => item.id === operatorId)
+  const merchant = merchantAccounts?.[operatorId]
+  const operator = selectedOperator && merchant?.available
+    ? { ...selectedOperator, number: merchant.merchantNumber, accountName: merchant.accountName }
+    : null
   const withdrawOperator = OPERATORS.find((item) => item.id === withdrawOperatorId)
 
   function copyOperatorNumber() {
@@ -160,24 +157,38 @@ export default function Wallet() {
         <div>
           <p className="mb-2 text-xs text-slate-400">Opérateur Mobile Money</p>
           <div className="grid grid-cols-3 gap-2">
-            {OPERATORS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setOperatorId(item.id)}
-                aria-label={item.displayName}
-                title={item.displayName}
-                aria-pressed={operatorId === item.id}
-                className={`flex h-14 items-center justify-center rounded-xl border px-2 py-2.5 text-center transition ${
-                  operatorId === item.id
-                    ? 'border-gold bg-gold/10'
-                    : 'border-line bg-ink-800/40 hover:border-gold/40'
-                }`}
-              >
-                <OperatorLogo id={item.id} />
-              </button>
-            ))}
+            {OPERATORS.map((item) => {
+              const unavailable = merchantAccounts !== null && !merchantAccounts[item.id]?.available
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setOperatorId(item.id)}
+                  disabled={unavailable}
+                  aria-label={unavailable ? `${item.displayName} (indisponible)` : item.displayName}
+                  title={unavailable ? `${item.displayName} : indisponible` : item.displayName}
+                  aria-pressed={operatorId === item.id}
+                  className={`relative flex h-14 items-center justify-center rounded-xl border px-2 py-2.5 text-center transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                    operatorId === item.id
+                      ? 'border-gold bg-gold/10'
+                      : 'border-line bg-ink-800/40 hover:border-gold/40'
+                  }`}
+                >
+                  <OperatorLogo id={item.id} />
+                  {unavailable && (
+                    <span className="absolute inset-x-0 bottom-0.5 text-[9px] font-semibold text-slate-300">
+                      Indisponible
+                    </span>
+                  )}
+                </button>
+              )
+            })}
           </div>
+          {merchantAccounts !== null && !OPERATORS.some((item) => merchantAccounts[item.id]?.available) && (
+            <p className="mt-2 text-xs text-rose-300">
+              Les recharges sont momentanément indisponibles. Réessayez plus tard ou contactez le support.
+            </p>
+          )}
         </div>
 
         {operator && (
@@ -192,6 +203,9 @@ export default function Wallet() {
                   </span>
                 </p>
                 <p className="text-base font-bold tracking-wide text-gold">{operator.number}</p>
+                {operator.accountName && (
+                  <p className="text-[11px] text-slate-400">Au nom de {operator.accountName}</p>
+                )}
               </div>
               <button
                 type="button"

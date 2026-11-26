@@ -72,6 +72,12 @@ function RequestCard({ item, onDecide, onCopy }) {
       <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
         <dt className="text-slate-500">Opérateur</dt>
         <dd className="text-right text-slate-200">{item.operator}</dd>
+        {item.merchantNumber && (
+          <>
+            <dt className="text-slate-500">Envoyé au marchand</dt>
+            <dd className="text-right font-mono text-slate-200">{item.merchantNumber}</dd>
+          </>
+        )}
         <dt className="text-slate-500">{isWithdrawal ? 'Numéro à payer' : 'Numéro du membre'}</dt>
         <dd className="text-right font-mono text-slate-200">{item.phone}</dd>
         <dt className="text-slate-500">Demandé le</dt>
