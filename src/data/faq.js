@@ -22,7 +22,7 @@ export const FAQ_ENTRIES = [
   {
     question: "Quel est le bonus d'affiliation ?",
     answer:
-      "Vous touchez 10 % des gains des personnes qui s'inscrivent avec votre code. Une prime promotionnelle est versée pendant la première semaine pour les filleuls actifs.",
+      "Chaque fois qu'une personne inscrite avec votre lien active ou améliore un niveau VIP, vous recevez 10 % du prix de ce niveau sur votre capital (par exemple 3 000 Ar pour un V1 à 30 000 Ar). Seul le parrain direct est rémunéré.",
   },
   {
     question: "Comment recharger ou retirer mon capital ?",

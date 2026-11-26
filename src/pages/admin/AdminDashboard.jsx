@@ -74,6 +74,17 @@ export default function AdminDashboard() {
         />
       </section>
 
+      <section className="card flex items-center justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
+            Commissions de parrainage versées
+          </p>
+          <p className="mt-1 text-lg font-bold text-gold">{formatAriary(data.commissions.total)}</p>
+          <p className="text-xs text-slate-500">{data.commissions.count} commission(s) · 10 % du prix VIP</p>
+        </div>
+        <Icon name="users" size={24} className="text-gold" />
+      </section>
+
       <section className="grid gap-3 lg:grid-cols-2">
         <div className="card space-y-2">
           <p className="flex items-center gap-2 text-sm font-semibold text-white">

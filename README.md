@@ -23,6 +23,14 @@ npm run dev
 
 Aucun compte n’est créé automatiquement : inscrivez-vous dans l’application.
 
+## Parrainage
+
+Chaque membre a un lien d’invitation (**Profil → Programme d’affiliation**). Quand un filleul
+achète un niveau VIP (activation, amélioration ou réactivation), son parrain direct reçoit
+**10 % du prix du niveau** sur son capital, par exemple 3 000 Ar pour un V1 à 30 000 Ar. Le taux
+est réglé par `REFERRAL_COMMISSION_RATE` dans `server/config.js`. Chaque commission est tracée
+dans la table `referral_commissions` et dans l’historique du parrain.
+
 ## Espace admin
 
 `/admin` (lien « Espace admin » dans le profil, visible seulement pour `role = 'admin'`), avec

@@ -190,6 +190,17 @@ function createSqliteDatabase() {
     );
     INSERT OR IGNORE INTO payment_operators (id, name) VALUES
       ('mvola', 'MVola'), ('orange', 'Orange Money'), ('airtel', 'Airtel Money');
+    CREATE TABLE IF NOT EXISTS referral_commissions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      referrer_id INTEGER NOT NULL REFERENCES users(id),
+      referred_id INTEGER NOT NULL REFERENCES users(id),
+      vip_level INTEGER NOT NULL,
+      base_amount INTEGER NOT NULL,
+      amount INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS referral_commissions_referrer_idx
+      ON referral_commissions (referrer_id, id);
   `)
   database.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS payment_requests_reference_idx
@@ -227,7 +238,7 @@ function runSqliteQuery(work) {
 }
 
 // Same statements as supabase/migrations/20261126000000_admin_space.sql and
-// 20261127000000_payment_operators.sql, so a deploy never
+// 20261127000000_payment_operators.sql and 20261128000000_referral_commissions.sql, so a deploy never
 // runs code that expects columns the production database does not have yet.
 const postgresSchemaUpdates = `
   ALTER TABLE public.users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member';
@@ -258,6 +269,18 @@ const postgresSchemaUpdates = `
   ON CONFLICT (id) DO NOTHING;
   ALTER TABLE public.payment_operators ENABLE ROW LEVEL SECURITY;
   ALTER TABLE public.payment_requests ADD COLUMN IF NOT EXISTS merchant_number TEXT;
+  CREATE TABLE IF NOT EXISTS public.referral_commissions (
+    id SERIAL PRIMARY KEY,
+    referrer_id INTEGER NOT NULL REFERENCES public.users(id),
+    referred_id INTEGER NOT NULL REFERENCES public.users(id),
+    vip_level INTEGER NOT NULL,
+    base_amount INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS referral_commissions_referrer_idx
+    ON public.referral_commissions (referrer_id, id);
+  ALTER TABLE public.referral_commissions ENABLE ROW LEVEL SECURITY;
 `
 
 export async function ensureSchema() {

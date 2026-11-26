@@ -9,6 +9,8 @@ export const DEFAULT_ADMIN_PASSWORD = '123456'
 
 export const VIP_DURATION_DAYS = 25
 export const UPGRADE_REFUND_RATE = 0.5
+// Part du prix du niveau VIP versée au parrain direct à chaque achat VIP du filleul.
+export const REFERRAL_COMMISSION_RATE = 0.1
 export const MAX_AVAILABLE_VIP_LEVEL = 4
 
 export const VIP_LEVELS = [

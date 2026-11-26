@@ -84,7 +84,8 @@ coordonnées de paiement et ne pas autoriser les recharges en libre-validation.
 - Générer un lien personnel contenant le code d’invitation du membre.
 - Préremplir et transmettre ce code lors de l’inscription.
 - Refuser un code fourni mais inexistant et afficher le nombre réel de membres rattachés.
-- Ne pas afficher ni créditer de commission ou prime dans le MVP.
+- Commission de parrainage : 10 % du prix du niveau VIP, créditée au parrain direct à chaque
+  achat VIP du filleul (activation, amélioration, réactivation). Un seul niveau de parrainage.
 
 ### Étape 5 — Vérification, sécurité et lancement
 

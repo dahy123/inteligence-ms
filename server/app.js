@@ -14,6 +14,7 @@ import {
   DEFAULT_ADMIN_PASSWORD,
   DEFAULT_ADMINS,
   MAX_AVAILABLE_VIP_LEVEL,
+  REFERRAL_COMMISSION_RATE,
   UPGRADE_REFUND_RATE,
   VIP_DURATION_DAYS,
   VIP_LEVELS,
@@ -263,6 +264,10 @@ async function publicState(userId) {
     SELECT COUNT(*) AS count FROM users WHERE referred_by = ?
   `).get(userId)
   user.referralCount = Number(referralCount.count)
+  const referralEarnings = await db.prepare(`
+    SELECT COALESCE(SUM(amount), 0) AS total FROM referral_commissions WHERE referrer_id = ?
+  `).get(userId)
+  user.referralEarnings = Number(referralEarnings.total)
   const vip = await currentVip(user)
   user.vipLevel = vip.level
   const [socialVerifications, wallet, transactions, campaigns, claimedToday, bonusClaims] =
@@ -292,6 +297,13 @@ async function addTransaction(userId, type, label, amount, status = 'Validé') {
     VALUES (?, ?, ?, ?, ?, ?)
   `).run(userId, type, label, amount, status, new Date().toISOString())
   return Number(result.lastInsertRowid)
+}
+
+// First name and last-name initials ("Andry R."): sponsors don't need their referrals' full identity.
+function shortName(name) {
+  return String(name).trim().split(/\s+/)
+    .map((part, index) => (index === 0 ? part : `${part[0]}.`))
+    .join(' ')
 }
 
 async function runTransaction(work) {
@@ -770,6 +782,28 @@ function normalizeMerchantNumber(value) {
   return `${digits.slice(0, 3)} ${digits.slice(3, 5)} ${digits.slice(5, 8)} ${digits.slice(8)}`
 }
 
+app.get('/api/affiliation', auth, async (request, response) => {
+  const referrals = await db.prepare(`
+    SELECT u.id, u.name, u.joined_at AS "joinedAt", u.vip_level AS "vipLevel",
+           u.vip_expires_at AS "vipExpiresAt",
+           COALESCE((SELECT SUM(c.amount) FROM referral_commissions c
+                     WHERE c.referrer_id = ? AND c.referred_id = u.id), 0) AS earned
+    FROM users u WHERE u.referred_by = ?
+    ORDER BY u.id DESC LIMIT 200
+  `).all(request.userId, request.userId)
+  response.json({
+    rate: REFERRAL_COMMISSION_RATE,
+    referrals: referrals.map((row) => ({
+      id: row.id,
+      name: shortName(row.name),
+      joinedAt: row.joinedAt,
+      vipActive: Boolean(isVipActive(row)),
+      vipLevel: Number(row.vipLevel),
+      earned: Number(row.earned),
+    })),
+  })
+})
+
 app.get('/api/payment-operators', auth, async (_request, response) => {
   const operators = await getPaymentOperators()
   response.json(operators.map((operator) => ({
@@ -940,6 +974,26 @@ app.post('/api/vip/purchase', auth, async (request, response) => {
     if (refund > 0) {
       await addTransaction(request.userId, 'vip', `Remboursement 50 % ${current.name}`, refund, 'Validé')
     }
+
+    // Referral commission: a share of the level price goes to the direct sponsor, on every purchase.
+    const member = await db.prepare(`SELECT name, referred_by AS "referrerId" FROM users WHERE id = ?`)
+      .get(request.userId)
+    const commission = Math.round(target.price * REFERRAL_COMMISSION_RATE)
+    if (member?.referrerId && commission > 0) {
+      const credited = await db.prepare(`
+        UPDATE wallets SET balance = balance + ?, total_earned = total_earned + ? WHERE user_id = ?
+      `).run(commission, commission, member.referrerId)
+      if (credited.changes === 1) {
+        await db.prepare(`
+          INSERT INTO referral_commissions
+            (referrer_id, referred_id, vip_level, base_amount, amount, created_at)
+          VALUES (?, ?, ?, ?, ?, ?)
+        `).run(member.referrerId, request.userId, targetLevel, target.price, commission,
+          new Date().toISOString())
+        await addTransaction(member.referrerId, 'affiliation',
+          `Commission ${target.name} · ${shortName(member.name)}`, commission, 'Validé')
+      }
+    }
   })
   response.json(await publicState(request.userId))
 })
@@ -1039,7 +1093,7 @@ app.get('/api/admin/summary', auth, adminOnly, async (_request, response) => {
 })
 
 app.get('/api/admin/dashboard', auth, adminOnly, async (_request, response) => {
-  const [byStatus, members, balances, recent] = await Promise.all([
+  const [byStatus, members, balances, recent, commissions] = await Promise.all([
     db.prepare(`
       SELECT direction, status, COUNT(*) AS count, COALESCE(SUM(amount), 0) AS total
       FROM payment_requests GROUP BY direction, status
@@ -1056,6 +1110,7 @@ app.get('/api/admin/dashboard', auth, adminOnly, async (_request, response) => {
       FROM payment_requests p JOIN users u ON u.id = p.user_id
       ORDER BY p.id DESC LIMIT 8
     `).all(),
+    db.prepare(`SELECT COUNT(*) AS count, COALESCE(SUM(amount), 0) AS total FROM referral_commissions`).get(),
   ])
   const totals = {}
   for (const direction of DIRECTIONS) {
@@ -1072,6 +1127,7 @@ app.get('/api/admin/dashboard', auth, adminOnly, async (_request, response) => {
     totals,
     members: { total: Number(members.total), vip: Number(members.vip) },
     balances: Number(balances.total),
+    commissions: { count: Number(commissions.count), total: Number(commissions.total) },
     recent,
   })
 })
