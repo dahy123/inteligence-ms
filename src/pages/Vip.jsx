@@ -62,21 +62,17 @@ export default function Vip() {
         </p>
       </section>
 
-      <div className="grid gap-3 md:grid-cols-2">
-        {paidLevels.map((level, index) => {
+      <div className="grid gap-3">
+        {paidLevels.map((level) => {
           const isCurrent = level.level === user.vipLevel
           const isLower = level.level < user.vipLevel
           const isUnavailable = level.level > MAX_AVAILABLE_VIP_LEVEL
           const maxReward = bestReward(level.level)
-          // Nombre impair de cartes : la dernière prend toute la ligne sur desktop.
-          const isLastAlone = paidLevels.length % 2 === 1 && index === paidLevels.length - 1
 
           return (
             <article
               key={level.level}
               className={`relative flex flex-col overflow-hidden rounded-3xl border transition ${
-                isLastAlone ? 'md:col-span-2' : ''
-              } ${
                 isUnavailable
                   ? 'border-line/60'
                   : isCurrent
@@ -132,15 +128,6 @@ export default function Vip() {
                     <p className="mt-0.5 font-semibold text-money">{formatAriary(maxReward)}</p>
                   </div>
                 </div>
-
-                <ul className="mt-3 flex-1 space-y-1.5">
-                  {level.perks.map((perk) => (
-                    <li key={perk} className="flex items-start gap-2 text-xs text-slate-300">
-                      <Icon name="check" size={13} className="mt-0.5 shrink-0 text-money" />
-                      {perk}
-                    </li>
-                  ))}
-                </ul>
 
                 <button
                   type="button"
