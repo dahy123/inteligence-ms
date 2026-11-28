@@ -2,6 +2,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useApp } from '../contexts/AppContext'
 import { formatAriary } from '../lib/format'
 import Icon from './Icon'
+import ThemeToggle from './ThemeToggle'
 import WhatsAppFloatingLink from './WhatsAppFloatingLink'
 
 const TABS = [
@@ -27,6 +28,8 @@ export default function PrivateLayout() {
           <NavLink to="/tableau-de-bord" className="text-sm font-black tracking-[0.16em] text-white">
             SMART <span className="text-gold">CAPITAL</span>
           </NavLink>
+          <div className="flex items-center gap-2">
+          <ThemeToggle />
           <button
             type="button"
             onClick={() => navigate('/portefeuille')}
@@ -36,6 +39,7 @@ export default function PrivateLayout() {
             <Icon name="wallet" size={13} />
             {formatAriary(wallet.balance)}
           </button>
+          </div>
         </div>
       </header>
 

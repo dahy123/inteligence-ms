@@ -30,7 +30,7 @@ export default function Profile() {
           {initials(user.name)}
         </div>
         <h1 className="mt-4 text-lg font-bold text-white">{user.name}</h1>
-        <p className="text-sm text-slate-400">{user.email}</p>
+        <p className="text-sm text-slate-400">{user.email || user.phone}</p>
         <div className="mt-3 flex gap-2">
           <span className="chip border-gold/30 text-gold">
             <Icon name="crown" size={12} />

@@ -58,7 +58,7 @@ export default function AdminUserDetail() {
         </div>
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-lg font-bold text-white">{user.name}</h1>
-          <p className="truncate text-sm text-slate-400">{user.email}</p>
+          <p className="truncate text-sm text-slate-400">{user.email || user.phone}</p>
           <div className="mt-1.5"><RoleChips user={user} /></div>
         </div>
       </section>
@@ -84,7 +84,7 @@ export default function AdminUserDetail() {
         </Info>
         <Info label="Code d’invitation"><span className="font-mono">{user.referralCode}</span></Info>
         <Info label="Parrain">
-          {user.referredBy ? `${user.referredBy} (${user.referredByEmail})` : '—'}
+          {user.referredBy ? `${user.referredBy} (${user.referredByEmail || user.referredByPhone})` : '—'}
         </Info>
       </section>
 
@@ -168,7 +168,7 @@ export default function AdminUserDetail() {
                   >
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-slate-200">{item.name}</span>
-                      <span className="block truncate text-xs text-slate-500">{item.email}</span>
+                      <span className="block truncate text-xs text-slate-500">{item.email || item.phone}</span>
                     </span>
                     <span className="text-xs text-slate-400">{formatDate(item.joinedAt)}</span>
                   </Link>

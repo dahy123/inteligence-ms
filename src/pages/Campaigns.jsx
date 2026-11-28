@@ -6,7 +6,7 @@ import Icon from '../components/Icon'
 
 export default function Campaigns() {
   const { user, campaigns } = useApp()
-  const myCampaigns = campaigns.filter((campaign) => campaign.createdBy === user?.email)
+  const myCampaigns = campaigns.filter((campaign) => campaign.createdById === user?.id)
 
   return (
     <div className="space-y-6 animate-rise">

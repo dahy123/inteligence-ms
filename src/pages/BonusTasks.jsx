@@ -24,7 +24,7 @@ export default function BonusTasks() {
     (a, b) => campaignRank(a, bonusClaims) - campaignRank(b, bonusClaims),
   )
   function isOwnCampaign(campaign) {
-    return campaign.createdBy === user.email
+    return campaign.createdById === user.id
   }
 
   // On ne compte pas ses propres campagnes dans les missions disponibles

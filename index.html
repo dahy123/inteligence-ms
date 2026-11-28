@@ -11,6 +11,15 @@
       href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <script>
+      // Applied before the first paint so a light-mode visitor never sees a dark flash.
+      try {
+        if (localStorage.getItem('smart-capital-theme') === 'light') {
+          document.documentElement.dataset.theme = 'light'
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#f2f5fa')
+        }
+      } catch {}
+    </script>
     <title>Smart Capital — Tâches & capital</title>
   </head>
   <body>

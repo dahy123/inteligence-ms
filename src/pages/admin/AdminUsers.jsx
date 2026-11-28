@@ -121,7 +121,7 @@ export default function AdminUsers() {
                     <td className="px-4 py-3">
                       <Link to={`/admin/utilisateurs/${user.id}`} className="block hover:text-gold">
                         <span className="block font-semibold text-slate-100">{user.name}</span>
-                        <span className="block text-xs text-slate-400">{user.email}</span>
+                        <span className="block text-xs text-slate-400">{user.email || 'Membre · connexion par téléphone'}</span>
                       </Link>
                     </td>
                     <td className="px-4 py-3 font-mono text-xs text-slate-300">{user.phone || '—'}</td>
@@ -147,7 +147,7 @@ export default function AdminUsers() {
               >
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-slate-100">{user.name}</p>
-                  <p className="truncate text-xs text-slate-400">{user.email}</p>
+                  <p className="truncate text-xs text-slate-400">{user.email || user.phone}</p>
                   <div className="mt-1.5"><RoleChips user={user} /></div>
                 </div>
                 <div className="text-right">

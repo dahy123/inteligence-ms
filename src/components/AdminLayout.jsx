@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useApp } from '../contexts/AppContext'
 import Icon from './Icon'
+import ThemeToggle from './ThemeToggle'
 
 const MENU = [
   { to: '/admin', label: 'Tableau de bord', short: 'Accueil', icon: 'home', end: true },
@@ -56,9 +57,12 @@ export default function AdminLayout() {
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-line bg-ink-900/80 p-4 lg:flex">
         <div className="px-2 py-3">
-          <p className="text-sm font-black tracking-[0.16em] text-white">
-            SMART <span className="text-gold">CAPITAL</span>
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-black tracking-[0.16em] text-white">
+              SMART <span className="text-gold">CAPITAL</span>
+            </p>
+            <ThemeToggle />
+          </div>
           <p className="mt-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-money">
             Administration
           </p>
@@ -73,7 +77,7 @@ export default function AdminLayout() {
           ))}
         </nav>
         <div className="mt-auto space-y-1 border-t border-line pt-4">
-          <p className="truncate px-3 pb-2 text-xs text-slate-500">{user.email}</p>
+          <p className="truncate px-3 pb-2 text-xs text-slate-500">{user.email || user.phone}</p>
           <NavLink to="/admin/mot-de-passe" className={linkClass}>
             <Icon name="lock" size={17} />
             Mot de passe
@@ -104,6 +108,7 @@ export default function AdminLayout() {
               SMART <span className="text-gold">ADMIN</span>
             </p>
             <div className="flex items-center gap-1">
+              <ThemeToggle className="mr-1" />
               <Link to="/admin/mot-de-passe" className="chip" aria-label="Changer le mot de passe">
                 <Icon name="lock" size={13} />
               </Link>

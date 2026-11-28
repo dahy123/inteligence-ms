@@ -150,9 +150,30 @@ function todayKey() {
   return `${parts.day}/${parts.month}/${parts.year}`
 }
 
-function makeReferralCode(userId, email) {
-  const base = email.split('@')[0].replace(/[^a-z0-9]/gi, '').slice(0, 5).toUpperCase()
+function makeReferralCode(userId, seed) {
+  const base = String(seed || '')
+    .split('@')[0]
+    .normalize('NFD')
+    .replace(/[^a-z0-9]/gi, '')
+    .slice(0, 5)
+    .toUpperCase() || 'SMART'
   return `SC-${base}-${userId}`
+}
+
+// Malagasy numbers are stored as 10 local digits (034 12 345 67 -> 0341234567).
+function normalizePhone(value) {
+  let digits = String(value || '').replace(/\D/g, '')
+  if (digits.startsWith('00')) digits = digits.slice(2)
+  if (digits.startsWith('261') && digits.length === 12) digits = `0${digits.slice(3)}`
+  if (digits.length === 9 && !digits.startsWith('0')) digits = `0${digits}`
+  return digits
+}
+
+// Matches stored numbers whatever their spacing, also older ones typed as +261...
+const STORED_PHONE_DIGITS = `REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '.', ''), '+', ''), '(', '')`
+
+function phoneLookupValues(phone) {
+  return [phone, `261${phone.slice(1)}`, `00261${phone.slice(1)}`]
 }
 
 function signUser(userId) {
@@ -217,8 +238,8 @@ async function getTransactions(userId) {
 async function getCampaigns() {
   return db.prepare(`
     SELECT c.id, c.network, c.action, c.url, c.quantity, c.budget,
-           c.status, c.progress, c.created_at AS "createdAt", u.email AS "createdBy"
-    FROM campaigns c JOIN users u ON u.id = c.user_id
+           c.status, c.progress, c.created_at AS "createdAt", c.user_id AS "createdById"
+    FROM campaigns c
     ORDER BY c.id DESC
   `).all()
 }
@@ -344,13 +365,17 @@ app.get('/api/health', async (_request, response) => {
 })
 
 app.post('/api/auth/register', async (request, response) => {
-  const { name, email, phone, password, referralCode } = request.body
-  if (!name?.trim() || !email?.trim() || !phone?.trim() || password?.length < 6) {
+  const { name, password, referralCode } = request.body
+  const phone = normalizePhone(request.body.phone)
+  if (!name?.trim() || typeof password !== 'string' || password.length < 6) {
     return response.status(400).json({ error: 'Informations d’inscription invalides.' })
   }
-  const cleanEmail = email.trim().toLowerCase()
-  if (await db.prepare(`SELECT id FROM users WHERE email = ?`).get(cleanEmail)) {
-    return response.status(409).json({ error: 'Un compte existe déjà avec cet e-mail.' })
+  if (!/^0\d{9}$/.test(phone)) {
+    return response.status(400).json({ error: 'Numéro de téléphone invalide (10 chiffres, ex. 034 12 345 67).' })
+  }
+  if (await db.prepare(`SELECT id FROM users WHERE ${STORED_PHONE_DIGITS} IN (?, ?, ?)`)
+    .get(...phoneLookupValues(phone))) {
+    return response.status(409).json({ error: 'Un compte existe déjà avec ce numéro.' })
   }
   const referrer = referralCode?.trim()
     ? await db.prepare(`SELECT id FROM users WHERE referral_code = ?`).get(referralCode.trim())
@@ -364,12 +389,12 @@ app.post('/api/auth/register', async (request, response) => {
       const inserted = await db.prepare(`
         INSERT INTO users (name, email, phone, password_hash, mode, vip_level, vip_expires_at,
                            socials, referral_code, referred_by, joined_at)
-        VALUES (?, ?, ?, ?, 'worker', 0, NULL, '{}', '', ?, ?)
-      `).run(name.trim(), cleanEmail, phone.trim(), bcrypt.hashSync(password, 12),
+        VALUES (?, NULL, ?, ?, 'worker', 0, NULL, '{}', '', ?, ?)
+      `).run(name.trim(), phone, bcrypt.hashSync(password, 12),
         referrer?.id || null, new Date().toISOString())
       userId = Number(inserted.lastInsertRowid)
       await db.prepare(`UPDATE users SET referral_code = ? WHERE id = ?`)
-        .run(makeReferralCode(userId, cleanEmail), userId)
+        .run(makeReferralCode(userId, name), userId)
       await db.prepare(`
         INSERT INTO wallets (user_id, balance, total_earned, total_withdrawn)
         VALUES (?, 0, 0, 0)
@@ -377,7 +402,7 @@ app.post('/api/auth/register', async (request, response) => {
     })
   } catch (error) {
     if (error.code === '23505' || String(error).includes('UNIQUE')) {
-      return response.status(409).json({ error: 'Un compte existe déjà avec cet e-mail.' })
+      return response.status(409).json({ error: 'Un compte existe déjà avec ce numéro.' })
     }
     throw error
   }
@@ -386,10 +411,20 @@ app.post('/api/auth/register', async (request, response) => {
 })
 
 app.post('/api/auth/login', async (request, response) => {
-  const cleanEmail = request.body.email?.trim().toLowerCase()
-  const found = await db.prepare(`SELECT id, password_hash FROM users WHERE email = ?`).get(cleanEmail)
-  if (!found || !bcrypt.compareSync(request.body.password || '', found.password_hash)) {
-    return response.status(401).json({ error: 'E-mail ou mot de passe incorrect.' })
+  // Members log in with their phone number, admins with their email.
+  const identifier = String(request.body.identifier ?? request.body.email ?? '').trim()
+  const password = String(request.body.password || '')
+  const phone = normalizePhone(identifier)
+  const candidates = identifier.includes('@')
+    ? await db.prepare(`SELECT id, password_hash FROM users WHERE email = ?`).all(identifier.toLowerCase())
+    : /^0\d{9}$/.test(phone)
+      ? await db.prepare(`SELECT id, password_hash FROM users WHERE ${STORED_PHONE_DIGITS} IN (?, ?, ?) ORDER BY id`)
+        .all(...phoneLookupValues(phone))
+      : []
+  // Older accounts may share a number: the password tells them apart.
+  const found = candidates.find((candidate) => bcrypt.compareSync(password, candidate.password_hash))
+  if (!found) {
+    return response.status(401).json({ error: 'Numéro (ou e-mail) ou mot de passe incorrect.' })
   }
   response.cookie('smart_capital_token', signUser(found.id), cookieOptions())
   response.json(await publicState(found.id))
@@ -1028,9 +1063,7 @@ app.post('/api/campaigns', auth, async (request, response) => {
 app.post('/api/campaigns/:campaignId/claim', auth, upload.single('proof'), async (request, response) => {
   const campaignId = Number(request.params.campaignId)
   const campaign = await db.prepare(`
-    SELECT c.*, u.email AS "createdBy"
-    FROM campaigns c JOIN users u ON u.id = c.user_id
-    WHERE c.id = ?
+    SELECT c.* FROM campaigns c WHERE c.id = ?
   `).get(campaignId)
   if (!campaign) return response.status(404).json({ error: 'Campagne introuvable.' })
   if (!request.file) return response.status(400).json({ error: 'Ajoutez la capture de la tâche.' })
@@ -1196,7 +1229,7 @@ app.get('/api/admin/users/:id', auth, adminOnly, async (request, response) => {
   const user = await db.prepare(`
     SELECT u.id, u.name, u.email, u.phone, u.role, u.vip_level AS "vipLevel",
            u.vip_expires_at AS "vipExpiresAt", u.joined_at AS "joinedAt",
-           u.referral_code AS "referralCode", r.name AS "referredBy", r.email AS "referredByEmail",
+           u.referral_code AS "referralCode", r.name AS "referredBy", r.email AS "referredByEmail", r.phone AS "referredByPhone",
            COALESCE(w.balance, 0) AS balance, COALESCE(w.total_earned, 0) AS "totalEarned",
            COALESCE(w.total_withdrawn, 0) AS "totalWithdrawn"
     FROM users u
@@ -1217,7 +1250,7 @@ app.get('/api/admin/users/:id', auth, adminOnly, async (request, response) => {
       FROM payment_requests WHERE user_id = ? ORDER BY id DESC LIMIT 50
     `).all(userId),
     db.prepare(`
-      SELECT id, name, email, joined_at AS "joinedAt"
+      SELECT id, name, email, phone, joined_at AS "joinedAt"
       FROM users WHERE referred_by = ? ORDER BY id DESC LIMIT 50
     `).all(userId),
   ])

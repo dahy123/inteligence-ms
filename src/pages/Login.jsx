@@ -2,11 +2,12 @@ import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useApp } from '../contexts/AppContext'
 import Icon from '../components/Icon'
+import ThemeToggle from '../components/ThemeToggle'
 
 export default function Login() {
   const { user, login } = useApp()
   const navigate = useNavigate()
-  const [email, setEmail] = useState('')
+  const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
 
@@ -16,7 +17,7 @@ export default function Login() {
 
   async function handleSubmit(event) {
     event.preventDefault()
-    const result = await login(email, password)
+    const result = await login(identifier, password)
     if (!result.ok) {
       setError(result.error)
       return
@@ -25,7 +26,8 @@ export default function Login() {
   }
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-5 py-10">
+    <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-5 py-10">
+      <ThemeToggle className="absolute right-5 top-5" />
       <div className="mb-8 text-center animate-rise">
         <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gold text-ink-950 shadow-xl shadow-gold/20">
           <Icon name="spark" size={30} />
@@ -39,18 +41,21 @@ export default function Login() {
 
       <form onSubmit={handleSubmit} className="card space-y-3 animate-rise">
         <div>
-          <label htmlFor="email" className="mb-1 block text-xs font-medium text-slate-400">
-            Adresse e-mail
+          <label htmlFor="identifier" className="mb-1 block text-xs font-medium text-slate-400">
+            Numéro de téléphone
           </label>
           <input
-            id="email"
-            type="email"
+            id="identifier"
+            type="text"
+            inputMode="tel"
+            autoComplete="username"
             className="field"
-            placeholder="vous@exemple.mg"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            placeholder="034 00 000 00"
+            value={identifier}
+            onChange={(event) => setIdentifier(event.target.value)}
             required
           />
+          <p className="mt-1 text-[11px] text-slate-500">Administrateur : saisissez votre e-mail.</p>
         </div>
 
         <div>

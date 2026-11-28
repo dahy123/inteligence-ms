@@ -22,7 +22,7 @@ export default function Dashboard() {
         <p className="text-xs text-slate-400">Bonjour, {user.name}</p>
       </section>
 
-      <section className="relative isolate overflow-hidden rounded-3xl border border-gold/30 bg-gradient-to-br from-[#173b5d] via-[#14243d] to-[#080e1b] p-5 shadow-xl shadow-black/25">
+      <section className="theme-dark relative isolate overflow-hidden rounded-3xl border border-gold/30 bg-gradient-to-br from-[#173b5d] via-[#14243d] to-[#080e1b] p-5 shadow-xl shadow-black/25">
         <span className="pointer-events-none absolute -right-14 -top-20 h-52 w-52 rounded-full bg-gold/15 blur-3xl" />
         <span className="pointer-events-none absolute -bottom-20 -left-12 h-44 w-44 rounded-full bg-sky-400/10 blur-3xl" />
         <Icon

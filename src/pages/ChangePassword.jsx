@@ -105,7 +105,7 @@ export default function ChangePassword({ forced = false }) {
     <div className="mx-auto max-w-md space-y-5 animate-rise">
       <div>
         <h1 className="text-xl font-bold text-white">Changer le mot de passe</h1>
-        <p className="mt-1 text-sm text-slate-400">{user?.email}</p>
+        <p className="mt-1 text-sm text-slate-400">{user?.email || user?.phone}</p>
       </div>
       {form}
     </div>

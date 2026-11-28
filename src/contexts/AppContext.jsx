@@ -54,11 +54,11 @@ export function AppProvider({ children }) {
     return data
   }
 
-  async function register({ name, email, phone, password, referralCode: referredBy }) {
+  async function register({ name, phone, password, referralCode: referredBy }) {
     try {
       const nextState = await apiRequest('/api/auth/register', {
         method: 'POST',
-        body: JSON.stringify({ name, email, phone, password, referralCode: referredBy }),
+        body: JSON.stringify({ name, phone, password, referralCode: referredBy }),
       })
       setState(nextState)
       return { ok: true }
@@ -67,11 +67,11 @@ export function AppProvider({ children }) {
     }
   }
 
-  async function login(email, password) {
+  async function login(identifier, password) {
     try {
       const nextState = await apiRequest('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ identifier, password }),
       })
       setState(nextState)
       return { ok: true, user: nextState.user }
