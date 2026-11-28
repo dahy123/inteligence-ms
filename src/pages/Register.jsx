@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useApp } from '../contexts/AppContext'
 import Icon from '../components/Icon'
+import Logo from '../components/Logo'
 import ThemeToggle from '../components/ThemeToggle'
 
 export default function Register() {
@@ -43,9 +44,7 @@ export default function Register() {
     <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-5 py-10">
       <ThemeToggle className="absolute right-5 top-5" />
       <div className="mb-6 text-center animate-rise">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gold text-ink-950 shadow-xl shadow-gold/20">
-          <Icon name="spark" size={30} />
-        </div>
+        <Logo size={72} className="mx-auto shadow-xl shadow-gold/20" />
         <p className="mt-5 text-xs font-black tracking-[0.3em] text-gold">SMART CAPITAL</p>
         <h1 className="mt-2 text-2xl font-bold text-white">Créer un compte</h1>
         <p className="mt-1 text-sm text-slate-400">

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useApp } from '../contexts/AppContext'
 import Icon from './Icon'
+import Logo from './Logo'
 import ThemeToggle from './ThemeToggle'
 
 const MENU = [
@@ -58,8 +59,9 @@ export default function AdminLayout() {
       <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-line bg-ink-900/80 p-4 lg:flex">
         <div className="px-2 py-3">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-sm font-black tracking-[0.16em] text-white">
-              SMART <span className="text-gold">CAPITAL</span>
+            <p className="flex items-center gap-2 text-sm font-black tracking-[0.16em] text-white">
+              <Logo size={28} />
+              <span>SMART <span className="text-gold">CAPITAL</span></span>
             </p>
             <ThemeToggle />
           </div>
@@ -104,8 +106,9 @@ export default function AdminLayout() {
         {/* Mobile header */}
         <header className="sticky top-0 z-30 border-b border-line/60 bg-ink-950/90 backdrop-blur lg:hidden">
           <div className="flex h-14 items-center justify-between px-4">
-            <p className="text-sm font-black tracking-[0.16em] text-white">
-              SMART <span className="text-gold">ADMIN</span>
+            <p className="flex items-center gap-2 text-sm font-black tracking-[0.16em] text-white">
+              <Logo size={28} />
+              <span>SMART <span className="text-gold">ADMIN</span></span>
             </p>
             <div className="flex items-center gap-1">
               <ThemeToggle className="mr-1" />

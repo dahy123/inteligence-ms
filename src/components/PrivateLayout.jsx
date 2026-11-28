@@ -2,6 +2,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useApp } from '../contexts/AppContext'
 import { formatAriary } from '../lib/format'
 import Icon from './Icon'
+import Logo from './Logo'
 import ThemeToggle from './ThemeToggle'
 import WhatsAppFloatingLink from './WhatsAppFloatingLink'
 
@@ -25,8 +26,9 @@ export default function PrivateLayout() {
     <div className="min-h-screen">
       <header className="sticky top-0 z-30 border-b border-line/60 bg-ink-950/90 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-lg items-center justify-between px-4">
-          <NavLink to="/tableau-de-bord" className="text-sm font-black tracking-[0.16em] text-white">
-            SMART <span className="text-gold">CAPITAL</span>
+          <NavLink to="/tableau-de-bord" className="flex items-center gap-2 text-sm font-black tracking-[0.16em] text-white">
+            <Logo size={28} />
+            <span>SMART <span className="text-gold">CAPITAL</span></span>
           </NavLink>
           <div className="flex items-center gap-2">
           <ThemeToggle />
