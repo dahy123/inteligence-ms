@@ -7,7 +7,14 @@ export const DEFAULT_ADMINS = [
 ]
 export const DEFAULT_ADMIN_PASSWORD = '123456'
 
-export const VIP_DURATION_DAYS = 25
+export const VIP_DURATION_DAYS = 365
+// Retraits : minimum, frais retenus sur le montant demandé, guichet horaire (heure de
+// Madagascar, de WITHDRAW_OPEN_HOUR inclus à WITHDRAW_CLOSE_HOUR exclu) et délai de traitement.
+export const WITHDRAW_MIN = 5000
+export const WITHDRAW_FEE_RATE = 0.1
+export const WITHDRAW_OPEN_HOUR = 9
+export const WITHDRAW_CLOSE_HOUR = 14
+export const WITHDRAW_PROCESSING_HOURS = 72
 export const UPGRADE_REFUND_RATE = 0.5
 // Part du prix du niveau VIP versée au parrain direct à chaque achat VIP du filleul.
 export const REFERRAL_COMMISSION_RATE = 0.1

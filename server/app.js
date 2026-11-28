@@ -17,6 +17,10 @@ import {
   REFERRAL_COMMISSION_RATE,
   UPGRADE_REFUND_RATE,
   VIP_DURATION_DAYS,
+  WITHDRAW_CLOSE_HOUR,
+  WITHDRAW_FEE_RATE,
+  WITHDRAW_MIN,
+  WITHDRAW_OPEN_HOUR,
   VIP_LEVELS,
 } from './config.js'
 
@@ -148,6 +152,14 @@ function todayKey() {
   }).formatToParts(new Date())
   const parts = Object.fromEntries(dateParts.map(({ type, value }) => [type, value]))
   return `${parts.day}/${parts.month}/${parts.year}`
+}
+
+function madagascarHour(date = new Date()) {
+  return Number(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Indian/Antananarivo',
+    hour: '2-digit',
+    hourCycle: 'h23',
+  }).format(date))
 }
 
 function makeReferralCode(userId, seed) {
@@ -913,6 +925,12 @@ app.post('/api/wallet/withdraw', auth, async (request, response) => {
   if (!account || !bcrypt.compareSync(password, account.password_hash)) {
     return response.status(401).json({ error: 'Le mot de passe est incorrect.' })
   }
+  const hour = madagascarHour()
+  if (hour < WITHDRAW_OPEN_HOUR || hour >= WITHDRAW_CLOSE_HOUR) {
+    return response.status(400).json({
+      error: `Les retraits sont ouverts de ${WITHDRAW_OPEN_HOUR}h à ${WITHDRAW_CLOSE_HOUR}h (heure de Madagascar).`,
+    })
+  }
   const wallet = await getWallet(request.userId)
   if (!OPERATOR_NAMES.includes(operatorName) || phone.length < 8) {
     return response.status(400).json({ error: 'Choisissez un opérateur et saisissez un numéro valide.' })
@@ -920,7 +938,10 @@ app.post('/api/wallet/withdraw', auth, async (request, response) => {
   if (!Number.isSafeInteger(amount) || amount <= 0) {
     return response.status(400).json({ error: 'Saisissez un montant valide.' })
   }
-  if (amount < 10000) return response.status(400).json({ error: 'Le retrait minimum est de 10 000 Ar.' })
+  if (amount < WITHDRAW_MIN) {
+    return response.status(400).json({ error: `Le retrait minimum est de ${WITHDRAW_MIN.toLocaleString('fr-FR')} Ar.` })
+  }
+  const fee = Math.round(amount * WITHDRAW_FEE_RATE)
   if (amount > wallet.balance) return response.status(400).json({ error: 'Montant supérieur à votre capital disponible.' })
   await runTransaction(async () => {
     // The balance condition lives in the UPDATE so two simultaneous requests cannot overdraw.
@@ -930,13 +951,15 @@ app.post('/api/wallet/withdraw', auth, async (request, response) => {
       throw Object.assign(new Error('Montant supérieur à votre capital disponible.'), { statusCode: 400 })
     }
     const transactionId = await addTransaction(
-      request.userId, 'retrait', `Retrait ${operatorName} · ${phone}`, -amount, 'En attente',
+      request.userId, 'retrait',
+      `Retrait ${operatorName} · ${phone} · ${(amount - fee).toLocaleString('fr-FR')} Ar reçus (frais ${fee.toLocaleString('fr-FR')} Ar)`,
+      -amount, 'En attente',
     )
     await db.prepare(`
       INSERT INTO payment_requests
-        (user_id, direction, operator, phone, amount, status, created_at, transaction_id)
-      VALUES (?, 'retrait', ?, ?, ?, 'En attente', ?, ?)
-    `).run(request.userId, operatorName, phone, amount, new Date().toISOString(), transactionId)
+        (user_id, direction, operator, phone, amount, fee, status, created_at, transaction_id)
+      VALUES (?, 'retrait', ?, ?, ?, ?, 'En attente', ?, ?)
+    `).run(request.userId, operatorName, phone, amount, fee, new Date().toISOString(), transactionId)
   })
   response.json(await publicState(request.userId))
 })
@@ -1298,7 +1321,7 @@ app.get('/api/admin/payment-requests', auth, adminOnly, async (request, response
   const direction = DIRECTIONS.includes(request.query.direction) ? request.query.direction : 'recharge'
   const pending = request.query.status !== 'processed'
   const rows = await db.prepare(`
-    SELECT p.id, p.direction, p.operator, p.phone, p.amount, p.status,
+    SELECT p.id, p.direction, p.operator, p.phone, p.amount, p.fee, p.status,
            p.created_at AS "createdAt", p.processed_at AS "processedAt",
            p.decision_note AS "decisionNote", p.payout_reference AS "payoutReference",
            p.proof_path IS NOT NULL AS "hasProof",

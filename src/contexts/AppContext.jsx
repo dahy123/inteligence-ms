@@ -3,7 +3,7 @@ import { TASKS } from '../data/tasks'
 import { VIP_LEVELS } from '../data/vipLevels'
 import { apiUrl } from '../lib/apiUrl'
 
-export const WITHDRAW_MIN = 10000
+export { WITHDRAW_MIN } from '../lib/withdrawRules'
 
 const AppContext = createContext(null)
 

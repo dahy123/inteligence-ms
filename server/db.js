@@ -199,6 +199,7 @@ function createSqliteDatabase() {
     ['payout_reference', 'TEXT'],
     ['transaction_reference', 'TEXT'],
     ['merchant_number', 'TEXT'],
+    ['fee', 'INTEGER NOT NULL DEFAULT 0'],
   ])
   database.exec(`
     CREATE TABLE IF NOT EXISTS payment_operators (
@@ -261,7 +262,7 @@ function runSqliteQuery(work) {
 
 // Same statements as supabase/migrations/20261126000000_admin_space.sql and
 // 20261127000000_payment_operators.sql, 20261128000000_referral_commissions.sql and
-// 20261128120000_optional_member_email.sql, so a deploy never
+// 20261128120000_optional_member_email.sql and 20261128140000_withdrawal_fee.sql, so a deploy never
 // runs code that expects columns the production database does not have yet.
 const postgresSchemaUpdates = `
   ALTER TABLE public.users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member';
@@ -305,6 +306,7 @@ const postgresSchemaUpdates = `
     ON public.referral_commissions (referrer_id, id);
   ALTER TABLE public.referral_commissions ENABLE ROW LEVEL SECURITY;
   ALTER TABLE public.users ALTER COLUMN email DROP NOT NULL;
+  ALTER TABLE public.payment_requests ADD COLUMN IF NOT EXISTS fee INTEGER NOT NULL DEFAULT 0;
 `
 
 export async function ensureSchema() {

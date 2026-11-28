@@ -1,4 +1,4 @@
-export const VIP_DURATION_DAYS = 25
+export const VIP_DURATION_DAYS = 365
 export const UPGRADE_REFUND_RATE = 0.5
 export const MAX_AVAILABLE_VIP_LEVEL = 4
 

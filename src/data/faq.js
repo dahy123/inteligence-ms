@@ -17,7 +17,7 @@ export const FAQ_ENTRIES = [
   {
     question: "Comment fonctionne l'abonnement VIP ?",
     answer:
-      "Le VIP est valable 25 jours. En cas d'amélioration (par exemple V1 vers V2), la moitié du montant du niveau précédent est remboursée sur votre capital.",
+      "Le VIP est valable 365 jours. En cas d'amélioration (par exemple V1 vers V2), la moitié du montant du niveau précédent est remboursée sur votre capital.",
   },
   {
     question: "Quel est le bonus d'affiliation ?",
@@ -27,6 +27,6 @@ export const FAQ_ENTRIES = [
   {
     question: "Comment recharger ou retirer mon capital ?",
     answer:
-      "Depuis le portefeuille, vous pouvez recharger par Mobile Money et demander un retrait à partir de 10 000 Ar. Les recharges sont créditées après vérification de la référence de transaction, et les retraits sont traités sous 48 heures.",
+      "Depuis le portefeuille, vous pouvez recharger par Mobile Money et demander un retrait à partir de 5 000 Ar, de 9h à 14h (heure de Madagascar). Des frais de 10 % sont retenus sur chaque retrait. Les recharges sont créditées après vérification de la référence de transaction, et les retraits sont traités sous 72 heures : passé ce délai, contactez l'administrateur.",
   },
 ]

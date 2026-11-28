@@ -1,12 +1,21 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { useApp, WITHDRAW_MIN } from '../contexts/AppContext'
+import { useApp } from '../contexts/AppContext'
+import {
+  WITHDRAW_CLOSE_HOUR,
+  WITHDRAW_FEE_RATE,
+  WITHDRAW_MIN,
+  WITHDRAW_OPEN_HOUR,
+  WITHDRAW_PROCESSING_HOURS,
+  isWithdrawWindowOpen,
+  withdrawFee,
+} from '../lib/withdrawRules'
 import { formatAriary, formatDate } from '../lib/format'
 import Icon from '../components/Icon'
 import OperatorLogo from '../components/OperatorLogo'
 
 const RECHARGE_AMOUNTS = [5000, 10000, 50000, 100000]
-const WITHDRAW_AMOUNTS = [10000, 25000, 50000]
+const WITHDRAW_AMOUNTS = [5000, 10000, 25000, 50000]
 
 // Les numéros marchands sont gérés dans l'espace admin (Numéros marchands).
 const OPERATORS = [
@@ -44,6 +53,12 @@ export default function Wallet() {
   const [withdrawOperatorId, setWithdrawOperatorId] = useState('')
   const [withdrawPhone, setWithdrawPhone] = useState('')
   const [withdrawPassword, setWithdrawPassword] = useState('')
+  const [withdrawOpen, setWithdrawOpen] = useState(() => isWithdrawWindowOpen())
+
+  useEffect(() => {
+    const timer = setInterval(() => setWithdrawOpen(isWithdrawWindowOpen()), 30000)
+    return () => clearInterval(timer)
+  }, [])
 
   const selectedOperator = OPERATORS.find((item) => item.id === operatorId)
   const merchant = merchantAccounts?.[operatorId]
@@ -51,6 +66,19 @@ export default function Wallet() {
     ? { ...selectedOperator, number: merchant.merchantNumber, accountName: merchant.accountName }
     : null
   const withdrawOperator = OPERATORS.find((item) => item.id === withdrawOperatorId)
+
+  // Les boutons d'envoi ne s'activent que lorsque tous les champs du formulaire sont remplis.
+  const rechargeAmount = Number(rechargeValue)
+  const canRecharge = Boolean(operator) && rechargeAmount > 0 && reference.trim().length >= 4
+  const withdrawAmount = Number(withdrawValue)
+  const withdrawFeeAmount = withdrawAmount > 0 ? withdrawFee(withdrawAmount) : 0
+  const withdrawAmountValid = Number.isInteger(withdrawAmount) && withdrawAmount >= WITHDRAW_MIN
+  const canWithdraw =
+    withdrawOpen &&
+    Boolean(withdrawOperator) &&
+    withdrawPhone.replace(/\D/g, '').length >= 8 &&
+    withdrawAmountValid &&
+    withdrawPassword.length > 0
 
   function copyOperatorNumber() {
     if (!operator) return
@@ -267,7 +295,7 @@ export default function Wallet() {
           </p>
         </div>
 
-        <button type="submit" className="btn-primary w-full">
+        <button type="submit" className="btn-primary w-full" disabled={!canRecharge}>
           <Icon name="down" size={16} />
           Envoyer la recharge
         </button>
@@ -276,6 +304,19 @@ export default function Wallet() {
 
       {tab === 'retrait' && (
       <form onSubmit={handleWithdraw} className="card space-y-3">
+        <div
+          className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-xs ${
+            withdrawOpen
+              ? 'border-money/25 bg-money/5 text-slate-300'
+              : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+          }`}
+        >
+          <Icon name="lock" size={14} className="mt-0.5 shrink-0" />
+          <p>
+            {withdrawOpen ? 'Guichet ouvert.' : 'Guichet fermé.'} Les retraits sont possibles de{' '}
+            {WITHDRAW_OPEN_HOUR}h à {WITHDRAW_CLOSE_HOUR}h (heure de Madagascar).
+          </p>
+        </div>
         <div>
           <p className="mb-2 text-xs text-slate-400">Opérateur de retrait</p>
           <div className="grid grid-cols-3 gap-2">
@@ -332,6 +373,19 @@ export default function Wallet() {
           ))}
         </div>
 
+        {withdrawAmount > 0 && (
+          <dl className="grid grid-cols-2 gap-y-1 rounded-xl border border-line bg-ink-950/40 px-3 py-2 text-xs">
+            <dt className="text-slate-400">Montant débité</dt>
+            <dd className="text-right text-slate-200">{formatAriary(withdrawAmount)}</dd>
+            <dt className="text-slate-400">Frais de retrait ({Math.round(WITHDRAW_FEE_RATE * 100)} %)</dt>
+            <dd className="text-right text-rose-300">− {formatAriary(withdrawFeeAmount)}</dd>
+            <dt className="font-semibold text-slate-200">Vous recevez</dt>
+            <dd className="text-right font-bold text-money">
+              {formatAriary(Math.max(withdrawAmount - withdrawFeeAmount, 0))}
+            </dd>
+          </dl>
+        )}
+
         <div>
           <label htmlFor="withdrawPassword" className="mb-1 block text-xs text-slate-400">
             Mot de passe du compte
@@ -349,11 +403,13 @@ export default function Wallet() {
         </div>
 
         <p className="text-[11px] text-slate-500">
-          Le retrait est traité sous 48 h. Si vous ne recevez pas le paiement après ce délai,
+          Minimum {formatAriary(WITHDRAW_MIN)}. Le retrait est traité sous{' '}
+          {WITHDRAW_PROCESSING_HOURS} heures. Si vous ne recevez pas le paiement après ce délai,
           contactez l’administrateur.
         </p>
 
-        <button type="submit" className="btn-ghost w-full">
+        <button type="submit" className="btn-primary w-full" disabled={!canWithdraw}>
+          <Icon name="up" size={16} />
           Demander le retrait
         </button>
       </form>

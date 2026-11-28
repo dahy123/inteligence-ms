@@ -42,12 +42,18 @@ function RequestCard({ item, onDecide, onCopy }) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-white">{item.userName}</p>
-          <p className="truncate text-xs text-slate-400">{item.userEmail}</p>
+          <p className="truncate text-xs text-slate-400">{item.userEmail || item.userPhone}</p>
         </div>
         <div className="text-right">
           <p className={`text-base font-bold ${isWithdrawal ? 'text-rose-300' : 'text-money'}`}>
             {formatAriary(item.amount)}
           </p>
+          {isWithdrawal && item.fee > 0 && (
+            <p className="text-[11px] text-slate-400">
+              À envoyer : <span className="font-semibold text-slate-100">{formatAriary(item.amount - item.fee)}</span>
+              <span className="block">frais {formatAriary(item.fee)}</span>
+            </p>
+          )}
           <StatusChip status={item.status} />
         </div>
       </div>

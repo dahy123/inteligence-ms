@@ -70,7 +70,8 @@ référence du transfert, montant, preuve, statut, dates de décision et opérat
 - Recueillir montant, opérateur, numéro/référence de transfert et justificatif.
 - Créer des demandes en attente sans modifier le solde.
 - Exiger et vérifier le mot de passe du membre avant d’enregistrer un retrait.
-- Annoncer un délai de traitement de 48 heures et le contact administrateur au-delà.
+- Retraits de 9h à 14h (heure de Madagascar), minimum 5 000 Ar, frais de 10 % retenus sur le montant demandé.
+- Annoncer un délai de traitement de 72 heures et le contact administrateur au-delà.
 - Ajouter un écran d’administration protégé pour approuver/refuser.
 - Créditer le solde une seule fois dans une transaction atomique.
 - Traiter les retraits avec un statut et une trace de paiement.
