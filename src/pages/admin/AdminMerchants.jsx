@@ -4,6 +4,15 @@ import OperatorLogo from '../../components/OperatorLogo'
 import Icon from '../../components/Icon'
 import { formatDateTime } from './adminUi'
 
+// Format phone number as 03x xx xxx xx (e.g., 034 12 345 67)
+function formatPhone(value) {
+  const digits = String(value || '').replace(/\D/g, '')
+  if (digits.length <= 3) return digits
+  if (digits.length <= 5) return `${digits.slice(0, 3)} ${digits.slice(3)}`
+  if (digits.length <= 8) return `${digits.slice(0, 3)} ${digits.slice(3, 5)} ${digits.slice(5)}`
+  return `${digits.slice(0, 3)} ${digits.slice(3, 5)} ${digits.slice(5, 8)} ${digits.slice(8)}`
+}
+
 const DISPLAY_NAMES = {
   mvola: 'YAS / MVola',
   orange: 'Orange Money',
@@ -65,7 +74,7 @@ function OperatorForm({ operator, onSave }) {
           inputMode="tel"
           placeholder="Ex. 034 12 345 67"
           value={merchantNumber}
-          onChange={(event) => setMerchantNumber(event.target.value)}
+          onChange={(event) => setMerchantNumber(formatPhone(event.target.value))}
         />
       </div>
 

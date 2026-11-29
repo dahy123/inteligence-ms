@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useApp } from '../../contexts/AppContext'
 import { formatAriary, formatDate } from '../../lib/format'
 import Icon from '../../components/Icon'
+import DeleteUserModal from './DeleteUserModal'
 
 const FILTERS = [
   ['all', 'Tous'],
@@ -34,6 +35,9 @@ export default function AdminUsers() {
   const [page, setPage] = useState(1)
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [toDelete, setToDelete] = useState(null)
+  const [reloadKey, setReloadKey] = useState(0)
+  const [isDeleting, setIsDeleting] = useState(false)
 
   // Wait for a pause in typing before querying the API.
   useEffect(() => {
@@ -56,7 +60,33 @@ export default function AdminUsers() {
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, filter, page])
+  }, [query, filter, page, reloadKey])
+
+  function handleDeleted() {
+    setToDelete(null)
+    setIsDeleting(true)
+    // Last row of a page gone: step back so the list is not empty.
+    if (data?.users.length === 1 && page > 1) setPage((value) => value - 1)
+    else setReloadKey((value) => value + 1)
+    setIsDeleting(false)
+  }
+
+  function deleteButton(user) {
+    if (user.role === 'admin') return null
+    return (
+      <button
+        type="button"
+        onClick={() => setToDelete(user)}
+        className="rounded-lg border border-line p-2 text-slate-400 transition hover:border-rose-400/40 hover:text-rose-400"
+        aria-label={`Supprimer ${user.name}`}
+        title="Supprimer"
+        disabled={toDelete?.id === user.id || isDeleting}
+      >
+        <Icon name="trash" size={15} />
+        {isDeleting && <span className="inline-block animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full ml-2" />}
+      </button>
+    )
+  }
 
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1
 
@@ -113,6 +143,7 @@ export default function AdminUsers() {
                   <th className="px-4 py-3 text-right font-semibold">Retiré</th>
                   <th className="px-4 py-3 text-right font-semibold">Filleuls</th>
                   <th className="px-4 py-3 font-semibold">Inscrit le</th>
+                  <th className="px-4 py-3"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line/60">
@@ -131,6 +162,7 @@ export default function AdminUsers() {
                     <td className="px-4 py-3 text-right text-slate-300">{formatAriary(user.totalWithdrawn)}</td>
                     <td className="px-4 py-3 text-right text-slate-300">{user.referrals}</td>
                     <td className="px-4 py-3 text-xs text-slate-400">{formatDate(user.joinedAt)}</td>
+                    <td className="px-4 py-3 text-right">{deleteButton(user)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -140,10 +172,10 @@ export default function AdminUsers() {
           {/* Mobile cards */}
           <div className={`space-y-2 lg:hidden ${loading ? 'opacity-60' : ''}`}>
             {data.users.map((user) => (
+              <div key={user.id} className="card flex items-center gap-2 transition hover:border-gold/40">
               <Link
-                key={user.id}
                 to={`/admin/utilisateurs/${user.id}`}
-                className="card flex items-center gap-3 transition hover:border-gold/40"
+                className="flex min-w-0 flex-1 items-center gap-3"
               >
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-slate-100">{user.name}</p>
@@ -156,6 +188,8 @@ export default function AdminUsers() {
                 </div>
                 <Icon name="chevron" size={15} className="text-slate-500" />
               </Link>
+              {deleteButton(user)}
+              </div>
             ))}
           </div>
 
@@ -183,6 +217,10 @@ export default function AdminUsers() {
             </div>
           )}
         </>
+      )}
+
+      {toDelete && (
+        <DeleteUserModal user={toDelete} onClose={() => setToDelete(null)} onDeleted={handleDeleted} />
       )}
     </div>
   )

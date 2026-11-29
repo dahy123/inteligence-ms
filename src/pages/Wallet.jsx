@@ -11,6 +11,14 @@ import {
   withdrawFee,
 } from '../lib/withdrawRules'
 import { formatAriary, formatDate } from '../lib/format'
+// Format phone number as 03x xx xxx xx (e.g., 034 12 345 67)
+function formatPhone(value) {
+  const digits = String(value || '').replace(/\D/g, '')
+  if (digits.length <= 3) return digits
+  if (digits.length <= 5) return `${digits.slice(0, 3)} ${digits.slice(3)}`
+  if (digits.length <= 8) return `${digits.slice(0, 3)} ${digits.slice(3, 5)} ${digits.slice(5)}`
+  return `${digits.slice(0, 3)} ${digits.slice(3, 5)} ${digits.slice(5, 8)} ${digits.slice(8)}`
+}
 import Icon from '../components/Icon'
 import OperatorLogo from '../components/OperatorLogo'
 
@@ -346,7 +354,7 @@ export default function Wallet() {
           className="field"
           placeholder="Numéro Mobile Money du retrait"
           value={withdrawPhone}
-          onChange={(event) => setWithdrawPhone(event.target.value)}
+          onChange={(event) => setWithdrawPhone(formatPhone(event.target.value))}
           required
         />
         <input

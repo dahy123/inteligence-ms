@@ -5,6 +5,15 @@ import Icon from '../components/Icon'
 import Logo from '../components/Logo'
 import ThemeToggle from '../components/ThemeToggle'
 
+// Format phone number as 03x xx xxx xx (e.g., 034 12 345 67)
+function formatPhone(value) {
+  const digits = String(value || '').replace(/\D/g, '')
+  if (digits.length <= 3) return digits
+  if (digits.length <= 5) return `${digits.slice(0, 3)} ${digits.slice(3)}`
+  if (digits.length <= 8) return `${digits.slice(0, 3)} ${digits.slice(3, 5)} ${digits.slice(5)}`
+  return `${digits.slice(0, 3)} ${digits.slice(3, 5)} ${digits.slice(5, 8)} ${digits.slice(8)}`
+}
+
 export default function Register() {
   const { user, register } = useApp()
   const navigate = useNavigate()
@@ -12,6 +21,7 @@ export default function Register() {
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
+  const [pseudo, setPseudo] = useState('')
   // A shared invitation link (?parrain=CODE) fills the code and locks it.
   const invitedBy = (searchParams.get('parrain') || '').trim()
   const [referralCode, setReferralCode] = useState(invitedBy)
@@ -31,6 +41,7 @@ export default function Register() {
       name,
       phone,
       password,
+      pseudo,
       referralCode: invitedBy || referralCode,
     })
     if (!result.ok) {
@@ -68,6 +79,21 @@ export default function Register() {
         </div>
 
         <div>
+          <label htmlFor="pseudo" className="mb-1 block text-xs font-medium text-slate-400">
+            Pseudo
+          </label>
+          <input
+            id="pseudo"
+            type="text"
+            className="field"
+            placeholder="Ex: moneypartner"
+            value={pseudo}
+            onChange={(event) => setPseudo(event.target.value)}
+            required
+          />
+        </div>
+
+        <div>
           <label htmlFor="phone" className="mb-1 block text-xs font-medium text-slate-400">
             Numéro Mobile Money
           </label>
@@ -79,7 +105,7 @@ export default function Register() {
             className="field"
             placeholder="034 00 000 00"
             value={phone}
-            onChange={(event) => setPhone(event.target.value)}
+            onChange={(event) => setPhone(formatPhone(event.target.value))}
             required
           />
         </div>

@@ -10,6 +10,7 @@ const AppContext = createContext(null)
 export function AppProvider({ children }) {
   const [state, setState] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
+  const [apiLoading, setApiLoading] = useState(false)
   const [toast, setToast] = useState(null)
   const toastTimer = useRef(null)
 
@@ -41,24 +42,29 @@ export function AppProvider({ children }) {
   }
 
   async function apiRequest(path, options = {}) {
-    const response = await fetch(apiUrl(path), {
-      credentials: 'include',
-      ...options,
-      headers: {
-        ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
-        ...options.headers,
-      },
-    })
-    const data = response.status === 204 ? null : await response.json().catch(() => null)
-    if (!response.ok) throw new Error(data?.error || 'Une erreur est survenue.')
-    return data
+    setApiLoading(true)
+    try {
+      const response = await fetch(apiUrl(path), {
+        credentials: 'include',
+        ...options,
+        headers: {
+          ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+          ...options.headers,
+        },
+      })
+      const data = response.status === 204 ? null : await response.json().catch(() => null)
+      if (!response.ok) throw new Error(data?.error || 'Une erreur est survenue.')
+      return data
+    } finally {
+      setApiLoading(false)
+    }
   }
 
-  async function register({ name, phone, password, referralCode: referredBy }) {
+  async function register({ name, phone, password, pseudo, referralCode: referredBy }) {
     try {
       const nextState = await apiRequest('/api/auth/register', {
         method: 'POST',
-        body: JSON.stringify({ name, phone, password, referralCode: referredBy }),
+        body: JSON.stringify({ name, phone, password, pseudo, referralCode: referredBy }),
       })
       setState(nextState)
       return { ok: true }
@@ -206,6 +212,7 @@ export function AppProvider({ children }) {
   const value = {
     state,
     authLoading,
+    apiLoading,
     user,
     vip,
     wallet,

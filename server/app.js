@@ -377,9 +377,9 @@ app.get('/api/health', async (_request, response) => {
 })
 
 app.post('/api/auth/register', async (request, response) => {
-  const { name, password, referralCode } = request.body
+  const { name, password, referralCode, pseudo } = request.body
   const phone = normalizePhone(request.body.phone)
-  if (!name?.trim() || typeof password !== 'string' || password.length < 6) {
+  if (!name?.trim() || !pseudo?.trim() || typeof password !== 'string' || password.length < 6) {
     return response.status(400).json({ error: 'Informations d’inscription invalides.' })
   }
   if (!/^0\d{9}$/.test(phone)) {
@@ -400,10 +400,10 @@ app.post('/api/auth/register', async (request, response) => {
     await runTransaction(async () => {
       const inserted = await db.prepare(`
         INSERT INTO users (name, email, phone, password_hash, mode, vip_level, vip_expires_at,
-                           socials, referral_code, referred_by, joined_at)
-        VALUES (?, NULL, ?, ?, 'worker', 0, NULL, '{}', '', ?, ?)
+                           socials, referral_code, referred_by, pseudo, joined_at)
+        VALUES (?, NULL, ?, ?, 'worker', 0, NULL, '{}', '', ?, ?, ?)
       `).run(name.trim(), phone, bcrypt.hashSync(password, 12),
-        referrer?.id || null, new Date().toISOString())
+        referrer?.id || null, pseudo.trim(), new Date().toISOString())
       userId = Number(inserted.lastInsertRowid)
       await db.prepare(`UPDATE users SET referral_code = ? WHERE id = ?`)
         .run(makeReferralCode(userId, name), userId)
@@ -423,20 +423,31 @@ app.post('/api/auth/register', async (request, response) => {
 })
 
 app.post('/api/auth/login', async (request, response) => {
-  // Members log in with their phone number, admins with their email.
+  // Members log in with their phone number, admins with their pseudo or email.
   const identifier = String(request.body.identifier ?? request.body.email ?? '').trim()
   const password = String(request.body.password || '')
-  const phone = normalizePhone(identifier)
-  const candidates = identifier.includes('@')
-    ? await db.prepare(`SELECT id, password_hash FROM users WHERE email = ?`).all(identifier.toLowerCase())
-    : /^0\d{9}$/.test(phone)
-      ? await db.prepare(`SELECT id, password_hash FROM users WHERE ${STORED_PHONE_DIGITS} IN (?, ?, ?) ORDER BY id`)
-        .all(...phoneLookupValues(phone))
-      : []
+  
+  // Try as pseudo first (admin accounts: k-admin, o-admin, g-admin)
+  let candidates = []
+  if (['k-admin', 'o-admin', 'g-admin'].includes(identifier.toLowerCase())) {
+    candidates = await db.prepare(`SELECT id, password_hash FROM users WHERE pseudo = ?`).all(identifier.toLowerCase())
+  }
+  
+  // If no pseudo match, try email
+  if (candidates.length === 0 && identifier.includes('@')) {
+    candidates = await db.prepare(`SELECT id, password_hash FROM users WHERE email = ?`).all(identifier.toLowerCase())
+  }
+  
+  // If no email match, try phone number
+  if (candidates.length === 0 && /^0\d{9}$/.test(normalizePhone(identifier))) {
+    candidates = await db.prepare(`SELECT id, password_hash FROM users WHERE ${STORED_PHONE_DIGITS} IN (?, ?, ?) ORDER BY id`)
+      .all(...phoneLookupValues(identifier))
+  }
+  
   // Older accounts may share a number: the password tells them apart.
   const found = candidates.find((candidate) => bcrypt.compareSync(password, candidate.password_hash))
   if (!found) {
-    return response.status(401).json({ error: 'Numéro (ou e-mail) ou mot de passe incorrect.' })
+    return response.status(401).json({ error: 'Identifiant (pseudo, numéro ou e-mail) ou mot de passe incorrect.' })
   }
   response.cookie('smart_capital_token', signUser(found.id), cookieOptions())
   response.json(await publicState(found.id))
@@ -1290,6 +1301,61 @@ app.get('/api/admin/users/:id', auth, adminOnly, async (request, response) => {
     requests,
     referrals,
   })
+})
+
+// Deletes a member and everything that belongs to them. Admin accounts and members with a
+// pending top-up or withdrawal cannot be deleted: the request has to be decided first.
+app.delete('/api/admin/users/:id', auth, adminOnly, async (request, response) => {
+  const userId = Number(request.params.id)
+  if (!Number.isSafeInteger(userId)) throw httpError(400, 'Utilisateur invalide.')
+  if (userId === request.userId) throw httpError(403, 'Vous ne pouvez pas supprimer votre propre compte.')
+  const target = await db.prepare(`SELECT id, name, role FROM users WHERE id = ?`).get(userId)
+  if (!target) throw httpError(404, 'Utilisateur introuvable.')
+  if (target.role === 'admin') throw httpError(403, 'Un compte administrateur ne peut pas être supprimé.')
+
+  const proofs = []
+  await runTransaction(async () => {
+    const pending = await db.prepare(`
+      SELECT COUNT(*) AS count FROM payment_requests WHERE user_id = ? AND status = ?
+    `).get(userId, PENDING)
+    if (Number(pending.count) > 0) {
+      throw httpError(409, 'Ce membre a une recharge ou un retrait en attente : traitez-la avant de le supprimer.')
+    }
+
+    const files = await db.prepare(`
+      SELECT proof_path AS "path" FROM payment_requests WHERE user_id = ? AND proof_path IS NOT NULL
+      UNION ALL
+      SELECT proof_url AS "path" FROM campaign_claims
+      WHERE proof_url IS NOT NULL
+        AND (user_id = ? OR campaign_id IN (SELECT id FROM campaigns WHERE user_id = ?))
+    `).all(userId, userId, userId)
+    proofs.push(...files.map((file) => file.path))
+
+    // Links from other accounts are cut, not deleted.
+    await db.prepare(`UPDATE users SET referred_by = NULL WHERE referred_by = ?`).run(userId)
+    await db.prepare(`UPDATE payment_requests SET decided_by = NULL WHERE decided_by = ?`).run(userId)
+    await db.prepare(`UPDATE payment_operators SET updated_by = NULL WHERE updated_by = ?`).run(userId)
+
+    await db.prepare(`DELETE FROM referral_commissions WHERE referrer_id = ? OR referred_id = ?`).run(userId, userId)
+    await db.prepare(`
+      DELETE FROM campaign_claims
+      WHERE user_id = ? OR campaign_id IN (SELECT id FROM campaigns WHERE user_id = ?)
+    `).run(userId, userId)
+    await db.prepare(`DELETE FROM campaigns WHERE user_id = ?`).run(userId)
+    await db.prepare(`DELETE FROM daily_claims WHERE user_id = ?`).run(userId)
+    await db.prepare(`DELETE FROM social_verifications WHERE user_id = ?`).run(userId)
+    await db.prepare(`DELETE FROM payment_requests WHERE user_id = ?`).run(userId)
+    await db.prepare(`DELETE FROM transactions WHERE user_id = ?`).run(userId)
+    await db.prepare(`DELETE FROM wallets WHERE user_id = ?`).run(userId)
+    await db.prepare(`DELETE FROM users WHERE id = ?`).run(userId)
+  })
+
+  // Proof files go after the commit; a file that cannot be removed does not undo the deletion.
+  for (const proof of proofs) {
+    if (!proof || /^https?:/i.test(proof)) continue
+    await removeProof(proof).catch((error) => console.warn('Preuve non supprimée :', error.message))
+  }
+  response.json({ ok: true, name: target.name })
 })
 
 app.get('/api/admin/payment-operators', auth, adminOnly, async (_request, response) => {

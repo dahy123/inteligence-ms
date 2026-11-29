@@ -4,6 +4,15 @@ import { useApp } from '../contexts/AppContext'
 import Logo from '../components/Logo'
 import ThemeToggle from '../components/ThemeToggle'
 
+// Format phone number as 03x xx xxx xx (e.g., 034 12 345 67)
+function formatPhone(value) {
+  const digits = String(value || '').replace(/\D/g, '')
+  if (digits.length <= 3) return digits
+  if (digits.length <= 5) return `${digits.slice(0, 3)} ${digits.slice(3)}`
+  if (digits.length <= 8) return `${digits.slice(0, 3)} ${digits.slice(3, 5)} ${digits.slice(5)}`
+  return `${digits.slice(0, 3)} ${digits.slice(3, 5)} ${digits.slice(5, 8)} ${digits.slice(8)}`
+}
+
 export default function Login() {
   const { user, login } = useApp()
   const navigate = useNavigate()
@@ -50,10 +59,10 @@ export default function Login() {
             className="field"
             placeholder="034 00 000 00"
             value={identifier}
-            onChange={(event) => setIdentifier(event.target.value)}
+            maxLength={13}
+            onChange={(event) => setIdentifier(formatPhone(event.target.value))}
             required
           />
-          <p className="mt-1 text-[11px] text-slate-500">Administrateur : saisissez votre e-mail.</p>
         </div>
 
         <div>
