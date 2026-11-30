@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useApp } from '../../contexts/AppContext'
 import { formatAriary, formatDate } from '../../lib/format'
 import Icon from '../../components/Icon'
 import { formatDateTime, StatusChip } from './adminUi'
 import { RoleChips } from './AdminUsers'
+import DeleteUserModal from './DeleteUserModal'
 
 function Info({ label, children }) {
   return (
@@ -20,6 +21,8 @@ export default function AdminUserDetail() {
   const { apiRequest, showToast } = useApp()
   const [data, setData] = useState(null)
   const [tab, setTab] = useState('transactions')
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const navigate = useNavigate()
 
   useEffect(() => {
     setData(null)
@@ -61,7 +64,25 @@ export default function AdminUserDetail() {
           <p className="truncate text-sm text-slate-400">{user.email || user.phone}</p>
           <div className="mt-1.5"><RoleChips user={user} /></div>
         </div>
+        {user.role !== 'admin' && (
+          <button
+            type="button"
+            onClick={() => setConfirmDelete(true)}
+            className="btn-ghost px-3 py-2 text-rose-400 hover:border-rose-400/40 hover:text-rose-400"
+          >
+            <Icon name="trash" size={15} />
+            Supprimer
+          </button>
+        )}
       </section>
+
+      {confirmDelete && (
+        <DeleteUserModal
+          user={user}
+          onClose={() => setConfirmDelete(false)}
+          onDeleted={() => navigate('/admin/utilisateurs', { replace: true })}
+        />
+      )}
 
       <section className="grid grid-cols-3 gap-3">
         {[
