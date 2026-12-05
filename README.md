@@ -1,7 +1,7 @@
 # Smart Capital
 
-Application React/Vite avec API Express, SQLite pour le développement local et PostgreSQL
-Supabase pour la production.
+Application React/Vite avec API Express, SQLite pour le développement local et MySQL
+pour la production (hébergement 02switch).
 
 Le périmètre d’interface actuel est mobile-first : Accueil, Tâches, VIP et Profil. Les tâches
 consistent à ouvrir trois cadeaux animés par jour selon le niveau VIP. Le portefeuille et les
@@ -79,46 +79,70 @@ Le compte doit déjà exister :
 npm run make-admin -- vous@exemple.mg
 ```
 
-Ou en production, dans **Supabase → SQL Editor** :
+Le compte doit déjà exister (inscrivez-vous d’abord dans l’application). En production, la
+même commande `npm run make-admin` peut être lancée sur le serveur, ou la requête SQL
+équivalente dans phpMyAdmin :
 
 ```sql
-UPDATE public.users SET role = 'admin' WHERE email = 'vous@exemple.mg';
+UPDATE users SET role = 'admin' WHERE email = 'vous@exemple.mg';
 ```
 
-Les colonnes nécessaires (`supabase/migrations/20261126000000_admin_space.sql`) sont ajoutées
-automatiquement au démarrage de l’API.
+Les colonnes nécessaires sont ajoutées automatiquement au démarrage de l’API.
 
-## Déploiement Supabase, Render et Vercel
+## Déploiement sur 02switch
 
-Le dépôt contient `supabase/migrations/`, `render.yaml` et `vercel.json` pour préparer les trois
-services. La base PostgreSQL et le bucket privé des justificatifs doivent être créés dans le
-même projet Supabase en exécutant le script
-[`20261124000000_initial_schema.sql`](./supabase/migrations/20261124000000_initial_schema.sql)
-depuis **Supabase → SQL Editor**.
+Hébergement cible : 02switch (offre mutualisée Node.js) avec base de données MySQL.
+Les justificatifs de paiement sont stockés localement sur le serveur, dans `data/uploads/`
+(dossier persistant à créer et à sauvegarder).
 
-1. Créer le projet Supabase et exécuter la migration SQL une seule fois.
-2. Dans **Database → Connect**, copier l’URI du **Session pooler** et remplacer son mot de
-   passe par celui du projet. C’est cette URI qui sera la variable `DATABASE_URL` de Render
-   (ne pas y ajouter `?sslmode=...`). Dans **Database → Settings → SSL Configuration**,
-   télécharger le certificat CA : son contenu PEM sera la variable `DATABASE_SSL_CA`.
-3. Créer le service Render depuis le Blueprint `render.yaml`. Configurer `DATABASE_URL`,
-   `DATABASE_SSL_CA`, `CLIENT_ORIGIN` et `BASE_URL` (tous deux = domaine Vercel),
-   `SUPABASE_URL` et `SUPABASE_SERVICE_ROLE_KEY` dans les variables secrètes du service.
-   Le `JWT_SECRET` est généré par Render.
-4. Si l’URL Render n’est pas `https://smart-capital-api.onrender.com`, la corriger dans
-   `vercel.json`. Vercel relaie `/api` et `/uploads` vers Render : le cookie de session reste
-   ainsi sur le domaine du site (indispensable pour Safari/iOS). **Ne pas définir
-   `VITE_API_URL`.**
-5. Importer le dépôt dans Vercel avec `npm run build` et `dist` comme répertoire de sortie,
-   puis déployer.
-6. Reporter le domaine de production Vercel dans `CLIENT_ORIGIN` et `BASE_URL` sur Render,
-   redéployer l’API et vérifier `https://<domaine-vercel>/api/health`. Les URL de retour
-   OAuth (Google, Facebook) doivent utiliser ce même domaine Vercel.
+### 1. Base de données MySQL
 
-Ne jamais publier ni envoyer dans le chat le mot de passe PostgreSQL ou la clé JWT
-`service_role`. Ces valeurs ne doivent être définies que dans les secrets Render ou dans un
-fichier `.env` local ignoré par Git. V5/V6 ne sont pas encore disponibles à l’achat. Aucun compte ni historique SQLite local n’est
-copié automatiquement vers Supabase.
+1. Créer une base de données MySQL depuis le panneau 02switch (cPanel → Bases de données
+   MySQL) et un utilisateur avec tous les privilèges sur cette base.
+2. Importer le schéma initial : créer les tables (`users`, `wallets`, `transactions`,
+   `payment_requests`, `campaigns`, `campaign_claims`, `daily_claims`,
+   `social_verifications`, `payment_operators`, `referral_commissions`) via phpMyAdmin
+   (export SQL depuis l’environnement de développement, ou script fourni par le projet).
+   Les colonnes d’administration sont ajoutées automatiquement au démarrage de l’API via
+   `ensureSchema()`.
+3. Renseigner les variables `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD` et
+   `MYSQL_DATABASE` dans le fichier `.env` du serveur (voir `.env.example`).
 
-En production, le serveur refuse de démarrer sans `DATABASE_URL`, un `JWT_SECRET` d’au moins
-32 caractères, `CLIENT_ORIGIN` et les identifiants du stockage privé Supabase.
+### 2. Application Node.js
+
+1. Uploader le dépôt (sans `node_modules`, `dist`, `data`) sur le compte 02switch.
+2. Lancer `npm ci` puis `npm run build` pour générer `dist/`.
+3. Configurer le point d’entrée Node.js sur `server/app.js` (ou `npm run start:server`)
+   et le port fourni par 02switch (`PORT`).
+4. Définir les variables d’environnement dans le panneau 02switch :
+   `NODE_ENV=production`, `JWT_SECRET` (32 caractères minimum), `CLIENT_ORIGIN` et
+   `BASE_URL` (domaine du site), `MYSQL_*`. **Ne pas définir `VITE_API_URL`** : le
+   frontend et l’API partagent le même domaine.
+5. Créer le dossier `data/uploads` et lui donner les droits d’écriture pour l’utilisateur
+   Node.js.
+6. Vérifier `https://<domaine>/api/health`.
+
+### 3. Comptes administrateurs
+
+Les comptes admin par défaut sont créés au premier démarrage (voir section
+« Comptes admin par défaut »). Pour désigner un autre admin :
+
+```powershell
+npm run make-admin -- vous@exemple.mg
+```
+
+ou dans phpMyAdmin :
+
+```sql
+UPDATE users SET role = 'admin' WHERE email = 'vous@exemple.mg';
+```
+
+### Notes
+
+- Ne jamais publier ni envoyer dans le chat le mot de passe MySQL ou la clé JWT.
+  Ces valeurs ne doivent être définies que dans les secrets 02switch ou dans un fichier
+  `.env` local ignoré par Git.
+- V5/V6 ne sont pas encore disponibles à l’achat.
+- Aucun compte ni historique SQLite local n’est copié automatiquement vers MySQL.
+- En production, le serveur refuse de démarrer sans `MYSQL_HOST`, `MYSQL_USER`,
+  `MYSQL_DATABASE`, un `JWT_SECRET` d’au moins 32 caractères et `CLIENT_ORIGIN`.

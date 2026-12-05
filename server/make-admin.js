@@ -1,5 +1,5 @@
 // Usage : npm run make-admin -- membre@exemple.mg
-// Donne le rôle admin à un compte existant (base locale, ou Supabase si DATABASE_URL est défini).
+// Donne le rôle admin à un compte existant (base MySQL).
 import 'dotenv/config'
 import { db, ensureSchema } from './db.js'
 

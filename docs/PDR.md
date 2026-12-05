@@ -9,16 +9,15 @@
 - **Interface :** React 19 et Vite, mise en page mobile-first.
 - **API :** Node.js et Express.
 - **Développement local :** SQLite.
-- **Production :** PostgreSQL Supabase derrière le pooler de sessions, API Node sur Render,
-  frontend statique sur Vercel.
-- **Justificatifs :** bucket Supabase Storage privé.
+- **Production :** MySQL sur 02switch, API Node et frontend statique sur le même domaine.
+- **Justificatifs :** stockage local sur le serveur (`data/uploads/`).
 - **Authentification actuelle :** jeton de session dans cookie `httpOnly`, mot de passe
   haché.
 - **Paiement :** demande enregistrée comme en attente, validation manuelle avant crédit.
 
-SQLite est conservé uniquement pour le développement local. La production exige PostgreSQL,
-un cookie sécurisé, un bucket privé pour les justificatifs et des sauvegardes Supabase. La
-migration ne copie aucune donnée locale automatiquement.
+SQLite est conservé uniquement pour le développement local. La production exige MySQL,
+un cookie sécurisé, un dossier persistant pour les justificatifs et des sauvegardes régulières.
+La migration ne copie aucune donnée locale automatiquement.
 
 ## 2. Écrans MVP
 
@@ -92,11 +91,9 @@ coordonnées de paiement et ne pas autoriser les recharges en libre-validation.
 
 - Ajouter tests API et tests du parcours mobile.
 - Vérifier validation serveur, autorisations, limitation des requêtes et journal d’audit.
-- Exécuter la migration PostgreSQL Supabase et créer le bucket privé de justificatifs.
-- Configurer `DATABASE_URL` (pooler Supabase), `JWT_SECRET`, `CLIENT_ORIGIN`, `SUPABASE_URL`
-  et la clé serveur Supabase dans les secrets Render.
-- Configurer `VITE_API_URL` dans Vercel, puis vérifier l’API, les cookies inter-domaines,
-  l’inscription, l’authentification et le stockage des justificatifs.
+- Créer la base MySQL et importer le schéma initial.
+- Configurer `MYSQL_*`, `JWT_SECRET`, `CLIENT_ORIGIN` et `BASE_URL` dans les secrets 02switch.
+- Vérifier l’API, l’authentification et le stockage des justificatifs sur le même domaine.
 - Ne pas migrer les utilisateurs ou transactions SQLite sans demande et procédure de transfert
   validées.
 - Mettre en place sauvegardes, restauration et surveillance des erreurs.

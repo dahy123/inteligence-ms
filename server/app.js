@@ -27,33 +27,26 @@ import {
 const app = express()
 const port = Number(process.env.PORT || 3001)
 if (process.env.NODE_ENV === 'production') {
-  if (!process.env.DATABASE_URL) {
-    throw new Error('DATABASE_URL must point to the Supabase PostgreSQL connection pooler.')
-  }
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
     throw new Error('Set JWT_SECRET to a random secret of at least 32 characters.')
   }
   if (!process.env.CLIENT_ORIGIN) {
     throw new Error('Set CLIENT_ORIGIN to the deployed frontend origin.')
   }
-  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    throw new Error('Configure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY for private proof storage.')
+  if (!process.env.MYSQL_HOST || !process.env.MYSQL_USER || !process.env.MYSQL_DATABASE) {
+    throw new Error('Configure MYSQL_HOST, MYSQL_USER and MYSQL_DATABASE for the MySQL database.')
   }
 }
 const jwtSecret = process.env.JWT_SECRET || 'change-this-secret-before-production'
 const uploadsDirectory = path.join(process.cwd(), 'data', 'uploads')
 fs.mkdirSync(uploadsDirectory, { recursive: true })
-const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/$/, '')
-const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-const proofBucket = process.env.SUPABASE_STORAGE_BUCKET || 'payment-proofs'
-const remoteProofStorage = Boolean(supabaseUrl && supabaseServiceRoleKey)
 
 app.use(cors({ origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173', credentials: true }))
 app.use(express.json({ limit: '1mb' }))
 app.use(cookieParser())
 
 const upload = multer({
-  ...(remoteProofStorage ? { storage: multer.memoryStorage() } : { dest: uploadsDirectory }),
+  dest: uploadsDirectory,
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (_request, file, callback) => {
     const allowed = file.mimetype.startsWith('image/')
@@ -66,77 +59,17 @@ const upload = multer({
 })
 
 async function storeProof(file) {
-  if (!remoteProofStorage) return file.path
-
-  const extension = path.extname(file.originalname).toLowerCase().replace(/[^.a-z0-9]/g, '')
-  const objectPath = `${crypto.randomUUID()}${extension}`
-  const result = await fetch(
-    `${supabaseUrl}/storage/v1/object/${encodeURIComponent(proofBucket)}/${objectPath}`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${supabaseServiceRoleKey}`,
-        apikey: supabaseServiceRoleKey,
-        'Content-Type': file.mimetype,
-        'x-upsert': 'false',
-      },
-      body: file.buffer,
-      signal: AbortSignal.timeout(15000),
-    },
-  )
-  if (!result.ok) {
-    throw new Error(`Impossible d’enregistrer la preuve dans Supabase Storage (${result.status}).`)
-  }
-  return `supabase:${proofBucket}/${objectPath}`
+  return file.path
 }
 
 async function removeProof(proofPath) {
   if (!proofPath) return
-  if (!proofPath.startsWith('supabase:')) {
-    if (fs.existsSync(proofPath)) fs.unlinkSync(proofPath)
-    return
-  }
-
-  const objectPath = proofPath.slice('supabase:'.length)
-  const result = await fetch(
-    `${supabaseUrl}/storage/v1/object/${objectPath.split('/').map(encodeURIComponent).join('/')}`,
-    {
-      method: 'DELETE',
-      headers: {
-        Authorization: `Bearer ${supabaseServiceRoleKey}`,
-        apikey: supabaseServiceRoleKey,
-      },
-      signal: AbortSignal.timeout(15000),
-    },
-  )
-  if (!result.ok) {
-    throw new Error(`Impossible de supprimer la preuve Supabase (${result.status}).`)
-  }
+  if (fs.existsSync(proofPath)) fs.unlinkSync(proofPath)
 }
 
 async function readProof(proofPath) {
-  if (!proofPath.startsWith('supabase:')) {
-    if (!fs.existsSync(proofPath)) return null
-    return { body: fs.readFileSync(proofPath), contentType: 'application/octet-stream' }
-  }
-
-  const objectPath = proofPath.slice('supabase:'.length)
-  const result = await fetch(
-    `${supabaseUrl}/storage/v1/object/${objectPath.split('/').map(encodeURIComponent).join('/')}`,
-    {
-      headers: {
-        Authorization: `Bearer ${supabaseServiceRoleKey}`,
-        apikey: supabaseServiceRoleKey,
-      },
-      signal: AbortSignal.timeout(15000),
-    },
-  )
-  if (result.status === 404 || result.status === 400) return null
-  if (!result.ok) throw new Error(`Impossible de lire la preuve Supabase (${result.status}).`)
-  return {
-    body: Buffer.from(await result.arrayBuffer()),
-    contentType: result.headers.get('content-type') || 'application/octet-stream',
-  }
+  if (!proofPath || !fs.existsSync(proofPath)) return null
+  return { body: fs.readFileSync(proofPath), contentType: 'application/octet-stream' }
 }
 
 function discardUpload(file) {
@@ -658,7 +591,7 @@ async function saveSocialVerification(userId, network, account) {
 app.get('/api/oauth/:provider/start', auth, (request, response) => {
   const provider = request.params.provider
   const state = crypto.randomBytes(24).toString('hex')
-  const baseUrl = process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${port}`
+  const baseUrl = process.env.BASE_URL || `http://localhost:${port}`
 
   response.cookie(`oauth_state_${provider}`, state, {
     ...cookieOptions(),
@@ -716,7 +649,7 @@ app.get('/api/oauth/youtube/callback', auth, async (request, response, next) => 
       return response.status(400).send(request.query.error_description || 'Autorisation annulée.')
     }
 
-    const baseUrl = process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${port}`
+    const baseUrl = process.env.BASE_URL || `http://localhost:${port}`
     const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -763,7 +696,7 @@ async function metaCallback(request, response, next, provider) {
       return response.status(400).send(request.query.error_description || 'Autorisation annulée.')
     }
 
-    const baseUrl = process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${port}`
+    const baseUrl = process.env.BASE_URL || `http://localhost:${port}`
     const redirectUri = `${baseUrl}/api/oauth/${provider}/callback`
     const tokenResponse = await fetch(`https://graph.facebook.com/v21.0/oauth/access_token?${new URLSearchParams({
       client_id: process.env.META_APP_ID,
